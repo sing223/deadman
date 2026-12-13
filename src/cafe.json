@@ -1,0 +1,14 @@
+{
+  "level": "cafe-graybox",
+  "revision": 1,
+  "rules": 1,
+  "seed": 1,
+  "zone": { "id": "Z", "x": 0.55, "z": 1.3, "size": 2 },
+  "actors": [
+    { "id": "T1", "target": true, "enter": 180, "leave": 228, "start": -5, "end": 5, "lane": 0.85 },
+    { "id": "N1", "target": false, "enter": 156, "leave": 192, "start": 5, "end": -5, "lane": 1.78 }
+  ],
+  "variant": { "actor": "N1", "leave": 216 },
+  "bell": { "actor": "T1", "before": 180, "enter": 240, "leave": 330 },
+  "device": { "zone": "Z", "prepare": 24 }
+}

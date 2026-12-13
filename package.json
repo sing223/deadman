@@ -1,0 +1,40 @@
+{
+  "name": "deadman-cafe",
+  "private": true,
+  "version": "0.3.1",
+  "type": "module",
+  "scripts": {
+    "vox": "node scripts/vox.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "benchmark:check": "node scripts/check-benchmark.mjs",
+    "test:retry": "node tests/retries.mjs",
+    "test:presentation": "node tests/presentation.mjs",
+    "test:m2": "node tests/blockBrowser.mjs",
+    "format": "prettier --write src tests scripts vite.config.ts index.html tsconfig.json",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.ts",
+    "record": "node tests/record.ts",
+    "record:m2": "node tests/blockRecord.ts",
+    "test:ui": "node tests/browser.mjs"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 105
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
+    "lucide": "^0.577.0",
+    "three": "0.185.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.185.0",
+    "playwright": "^1.58.0",
+    "prettier": "3.6.2",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1"
+  }
+}

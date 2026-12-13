@@ -1,0 +1,404 @@
+{
+  "format": 2,
+  "level": "block-construction-cafe",
+  "name": "街角工地与咖啡馆",
+  "revision": 1,
+  "rules": 3,
+  "seed": 1,
+  "bounds": { "minX": -16, "maxX": 16, "minZ": -16, "maxZ": 16 },
+  "zones": [
+    { "id": "Z_GLASS", "name": "脚手架吊装区", "x": -4, "z": -6, "w": 2.8, "d": 2.8 },
+    { "id": "Z_CORNER", "name": "街角水洼区", "x": 6, "z": 3.5, "w": 3.4, "d": 3.4 },
+    { "id": "Z_PAINT", "name": "木工油漆通道", "x": -7.5, "z": 5, "w": 2.6, "d": 2.6 },
+    { "id": "Z_SAW", "name": "圆锯木工台", "x": -10.5, "z": 5, "w": 2.4, "d": 2.4 },
+    { "id": "Z_ROAD", "name": "红绿灯斑马线", "x": 1.5, "z": 10.5, "w": 3.4, "d": 3.2 }
+  ],
+  "blockers": [
+    { "id": "WALL_OFFICE", "minX": -14.5, "maxX": -8.5, "minZ": -13.5, "maxZ": -8.5, "maxY": 3.4 },
+    { "id": "WALL_HOARDING", "minX": -9.2, "maxX": -8.2, "minZ": -8.5, "maxZ": -3.5, "maxY": 2.6 },
+    { "id": "WALL_CAFE", "minX": 4.5, "maxX": 13.5, "minZ": -13.5, "maxZ": -8.0, "maxY": 3.6 },
+    { "id": "WALL_SHED", "minX": -14.5, "maxX": -12.5, "minZ": 4.5, "maxZ": 8.5, "maxY": 2.8 },
+    { "id": "WALL_CARPENTRY", "minX": -12.5, "maxX": -8.5, "minZ": 2.2, "maxZ": 3.2, "maxY": 2.6 },
+    { "id": "WALL_SITE_E", "minX": -1.8, "maxX": -1.2, "minZ": -9.5, "maxZ": -3.8, "maxY": 2.6 }
+  ],
+  "nodes": [
+    { "id": "N_OFFICE", "pos": [-11.5, 0, -11.5] },
+    { "id": "N_OFFICE_DOOR", "pos": [-7.5, 0, -11.0] },
+    { "id": "N_SITE_N", "pos": [-4.0, 0, -10.5] },
+    { "id": "N_GLASS", "pos": [-4.0, 0, -6.0] },
+    { "id": "N_SITE_W", "pos": [-7.2, 0, -6.0] },
+    { "id": "N_ELEC_SHED", "pos": [-11.0, 0, -5.0] },
+    { "id": "N_SITE_S", "pos": [-4.0, 0, -2.0] },
+    { "id": "N_SCAFF_TOP", "pos": [-4.0, 2.2, -3.5] },
+    { "id": "N_PLAZA_N", "pos": [1.0, 0, -7.0] },
+    { "id": "N_PLAZA_MID", "pos": [1.5, 0, -1.5] },
+    { "id": "N_PLAZA_S", "pos": [1.5, 0, 3.5] },
+    { "id": "N_PLAZA_SW", "pos": [-3.0, 0, 3.5] },
+    { "id": "N_CAFE_COUNTER", "pos": [7.5, 0, -6.8] },
+    { "id": "N_CAFE_BAR", "pos": [10.0, 0, -6.8] },
+    { "id": "N_CAFE_PATIO", "pos": [7.5, 0, -4.0] },
+    { "id": "N_CAFE_E", "pos": [11.5, 0, -4.0] },
+    { "id": "N_CAFE_SE", "pos": [11.5, 0, 1.0] },
+    { "id": "N_POWER_SLOT", "pos": [5.2, 0, 1.6] },
+    { "id": "N_CORNER", "pos": [6.0, 0, 3.5], "hazardZone": "Z_CORNER" },
+    { "id": "N_HYDRANT_SPOT", "pos": [3.2, 0, 5.2] },
+    { "id": "N_CORNER_E", "pos": [11.5, 0, 3.5] },
+    { "id": "N_CORNER_S", "pos": [6.0, 0, 7.5] },
+    { "id": "N_EAST_CURB", "pos": [11.5, 0, 7.5] },
+    { "id": "N_BUSH", "pos": [-11.5, 0, 2.0] },
+    { "id": "N_CARP_N", "pos": [-7.5, 0, 1.5] },
+    { "id": "N_PAINT", "pos": [-7.5, 0, 5.0], "hazardZone": "Z_PAINT" },
+    { "id": "N_SAW", "pos": [-10.5, 0, 5.0] },
+    { "id": "N_CARP_S", "pos": [-7.5, 0, 7.5] },
+    { "id": "N_WEST_CURB", "pos": [-3.0, 0, 7.5] },
+    { "id": "N_CROSS_N", "pos": [1.5, 0, 7.5] },
+    { "id": "N_ROAD", "pos": [1.5, 0, 10.5], "hazardZone": "Z_ROAD" },
+    { "id": "N_CROSS_S", "pos": [1.5, 0, 13.5] },
+    { "id": "N_SAFE_SW", "pos": [-11.0, 0, 13.5] },
+    { "id": "N_SAFE_SE", "pos": [12.0, 0, 13.5] }
+  ],
+  "edges": [
+    { "from": "N_OFFICE", "to": "N_OFFICE_DOOR" },
+    { "from": "N_OFFICE_DOOR", "to": "N_SITE_N" },
+    { "from": "N_SITE_N", "to": "N_GLASS" },
+    { "from": "N_SITE_N", "to": "N_SITE_W" },
+    { "from": "N_SITE_N", "to": "N_PLAZA_N" },
+    { "from": "N_SITE_W", "to": "N_ELEC_SHED" },
+    { "from": "N_SITE_W", "to": "N_GLASS" },
+    { "from": "N_GLASS", "to": "N_SITE_S" },
+    { "from": "N_GLASS", "to": "N_SCAFF_TOP" },
+    { "from": "N_SITE_S", "to": "N_PLAZA_MID" },
+    { "from": "N_SITE_S", "to": "N_PLAZA_SW" },
+    { "from": "N_SITE_S", "to": "N_CARP_N" },
+    { "from": "N_PLAZA_N", "to": "N_PLAZA_MID" },
+    { "from": "N_PLAZA_N", "to": "N_CAFE_COUNTER" },
+    { "from": "N_CAFE_COUNTER", "to": "N_CAFE_BAR" },
+    { "from": "N_CAFE_COUNTER", "to": "N_CAFE_PATIO" },
+    { "from": "N_CAFE_BAR", "to": "N_CAFE_E" },
+    { "from": "N_CAFE_PATIO", "to": "N_PLAZA_MID" },
+    { "from": "N_CAFE_PATIO", "to": "N_CAFE_E" },
+    { "from": "N_CAFE_E", "to": "N_CAFE_SE" },
+    { "from": "N_CAFE_SE", "to": "N_CORNER_E" },
+    { "from": "N_CAFE_PATIO", "to": "N_POWER_SLOT" },
+    { "from": "N_PLAZA_MID", "to": "N_PLAZA_S" },
+    { "from": "N_PLAZA_MID", "to": "N_POWER_SLOT" },
+    { "from": "N_POWER_SLOT", "to": "N_CORNER" },
+    { "from": "N_PLAZA_S", "to": "N_CORNER", "obstacleId": "BARRICADE", "hazardZone": "Z_CORNER" },
+    { "from": "N_CORNER", "to": "N_CORNER_E", "obstacleId": "BARRICADE" },
+    { "from": "N_CORNER", "to": "N_CORNER_S" },
+    { "from": "N_CORNER", "to": "N_HYDRANT_SPOT" },
+    { "from": "N_PLAZA_S", "to": "N_HYDRANT_SPOT" },
+    { "from": "N_HYDRANT_SPOT", "to": "N_CROSS_N" },
+    { "from": "N_PLAZA_S", "to": "N_CROSS_N" },
+    { "from": "N_CROSS_N", "to": "N_CORNER_S" },
+    { "from": "N_CORNER_S", "to": "N_EAST_CURB" },
+    { "from": "N_CORNER_E", "to": "N_EAST_CURB" },
+    { "from": "N_PLAZA_S", "to": "N_PLAZA_SW" },
+    { "from": "N_PLAZA_SW", "to": "N_CARP_N" },
+    { "from": "N_PLAZA_SW", "to": "N_PAINT" },
+    { "from": "N_PLAZA_SW", "to": "N_WEST_CURB" },
+    { "from": "N_BUSH", "to": "N_CARP_N" },
+    { "from": "N_CARP_N", "to": "N_PAINT" },
+    { "from": "N_PAINT", "to": "N_SAW" },
+    { "from": "N_PAINT", "to": "N_CARP_S" },
+    { "from": "N_CARP_S", "to": "N_WEST_CURB" },
+    { "from": "N_WEST_CURB", "to": "N_CROSS_N" },
+    { "from": "N_CROSS_N", "to": "N_ROAD" },
+    { "from": "N_ROAD", "to": "N_CROSS_S" },
+    { "from": "N_CROSS_S", "to": "N_SAFE_SW" },
+    { "from": "N_CROSS_S", "to": "N_SAFE_SE" }
+  ],
+  "devices": [
+    {
+      "id": "CLAMP",
+      "name": "吊臂卡扣",
+      "zone": "Z_GLASS",
+      "pos": [-4.4, 1.8, -7.8],
+      "prepare": 18,
+      "consumable": true,
+      "cooldown": 0,
+      "description": "拧松钢化玻璃吊臂的保险卡扣，使吊臂释放开关就绪。"
+    },
+    {
+      "id": "CRANE",
+      "name": "玻璃吊臂",
+      "zone": "Z_GLASS",
+      "pos": [-2.2, 2.7, -6.0],
+      "prepare": 24,
+      "consumable": true,
+      "cooldown": 0,
+      "requires": "CLAMP",
+      "description": "松脱悬空巨型钢化玻璃垂直劈落（需先拧松卡扣）。"
+    },
+    {
+      "id": "HYDRANT",
+      "name": "消防栓",
+      "zone": "Z_CORNER",
+      "pos": [4.0, 0.9, 4.4],
+      "prepare": 18,
+      "consumable": true,
+      "cooldown": 0,
+      "description": "拧爆消防栓，在街角形成大面积导电水洼。"
+    },
+    {
+      "id": "POWERBOX",
+      "name": "高压配电箱",
+      "zone": "Z_CORNER",
+      "pos": [6.5, 1.35, 1.8],
+      "prepare": 24,
+      "consumable": false,
+      "cooldown": 180,
+      "duration": 120,
+      "description": "过载甩落高压电线并召唤电工检修；遇街角水洼触发高压触电。"
+    },
+    {
+      "id": "SAW_GUARD",
+      "name": "圆锯护罩",
+      "zone": "Z_SAW",
+      "pos": [-10.8, 1.25, 3.9],
+      "prepare": 12,
+      "consumable": true,
+      "cooldown": 0,
+      "description": "切断木工圆锯台的安全保护罩，使其暴露高速锯片。"
+    },
+    {
+      "id": "PAINT",
+      "name": "油漆桶",
+      "zone": "Z_PAINT",
+      "pos": [-7.5, 0.95, 3.8],
+      "prepare": 18,
+      "consumable": true,
+      "cooldown": 0,
+      "duration": 360,
+      "description": "打翻油漆使通道湿滑，经过者会失控滑向圆锯台（6 秒后干涸）。"
+    },
+    {
+      "id": "TRAFFIC",
+      "name": "红绿灯控制",
+      "zone": "Z_ROAD",
+      "pos": [3.5, 2.3, 8.6],
+      "prepare": 18,
+      "consumable": false,
+      "cooldown": 240,
+      "duration": 36,
+      "description": "强行切换红绿灯放行失控货车，车身经过斑马线时才会撞到行人。"
+    },
+    {
+      "id": "BARRICADE",
+      "name": "街角隔离栏",
+      "zone": "Z_CORNER",
+      "pos": [3.5, 0.85, 3.1],
+      "prepare": 6,
+      "consumable": false,
+      "cooldown": 60,
+      "description": "放下或移开实体路障，强制所有路人绕开广场至街角直路。"
+    }
+  ],
+  "links": [
+    { "from": "CLAMP", "to": "CRANE", "label": "解除锁止 → 释放玻璃" },
+    { "from": "HYDRANT", "to": "POWERBOX", "label": "漫延水洼 + 高压电 → 触电区" },
+    { "from": "SAW_GUARD", "to": "PAINT", "label": "撤除护罩 + 湿滑油漆 → 滑撞圆锯" },
+    { "from": "POWERBOX", "to": "TRAFFIC", "label": "目击焦尸恐慌 → 冲入斑马线" }
+  ],
+  "actors": [
+    {
+      "id": "T1",
+      "name": "包工头",
+      "role": "foreman",
+      "target": true,
+      "speed": 2.4,
+      "startNode": "N_OFFICE",
+      "safeNode": "N_CROSS_S",
+      "fallbackNode": "N_OFFICE",
+      "schedule": [
+        { "node": "N_OFFICE", "dwell": 90, "label": "在工地办公室接电话" },
+        { "node": "N_GLASS", "dwell": 180, "label": "在脚手架下巡查抽烟" },
+        { "node": "N_PLAZA_MID", "dwell": 90, "label": "穿过街角广场" },
+        { "node": "N_CAFE_COUNTER", "dwell": 150, "slot": "CAFE_COUNTER", "label": "在咖啡馆买浓缩咖啡" }
+      ]
+    },
+    {
+      "id": "T2",
+      "name": "房产中介",
+      "role": "agent",
+      "target": true,
+      "speed": 2.4,
+      "startNode": "N_CAFE_PATIO",
+      "safeNode": "N_SAFE_SE",
+      "fallbackNode": "N_CAFE_PATIO",
+      "schedule": [
+        { "node": "N_CAFE_PATIO", "dwell": 90, "slot": "PATIO_SEAT", "label": "在露天咖啡座打电话" },
+        { "node": "N_PLAZA_MID", "dwell": 90, "label": "查看施工展板" },
+        { "node": "N_CORNER", "dwell": 240, "label": "靠在配电箱旁自拍" }
+      ]
+    },
+    {
+      "id": "T3",
+      "name": "偷拍记者",
+      "role": "reporter",
+      "target": true,
+      "speed": 2.5,
+      "startNode": "N_BUSH",
+      "safeNode": "N_SAFE_SW",
+      "fallbackNode": "N_BUSH",
+      "schedule": [
+        { "node": "N_BUSH", "dwell": 60, "label": "蹲在木工区草丛偷拍" },
+        { "node": "N_PAINT", "dwell": 0, "label": "穿过木工区通道" },
+        { "node": "N_HYDRANT_SPOT", "dwell": 90, "label": "在消防栓旁换镜头" },
+        { "node": "N_PLAZA_MID", "dwell": 210, "follow": "T1", "label": "追拍路过的包工头" }
+      ]
+    },
+    {
+      "id": "E1",
+      "name": "工地电工",
+      "role": "electrician",
+      "target": false,
+      "job": "electrician",
+      "speed": 2.3,
+      "startNode": "N_ELEC_SHED",
+      "safeNode": "N_OFFICE",
+      "fallbackNode": "N_ELEC_SHED",
+      "schedule": [
+        { "node": "N_ELEC_SHED", "dwell": 150, "label": "检查工地配电间" },
+        { "node": "N_SITE_W", "dwell": 120, "label": "核对西侧线缆" },
+        { "node": "N_SITE_N", "dwell": 120, "label": "巡查北侧工具箱" }
+      ]
+    },
+    {
+      "id": "B1",
+      "name": "咖啡店员",
+      "role": "barista",
+      "target": false,
+      "job": "barista",
+      "speed": 2.1,
+      "startNode": "N_CAFE_BAR",
+      "safeNode": "N_CAFE_BAR",
+      "fallbackNode": "N_CAFE_BAR",
+      "schedule": [
+        { "node": "N_CAFE_BAR", "dwell": 180, "slot": "CAFE_BAR", "label": "在吧台制作咖啡" },
+        { "node": "N_CAFE_E", "dwell": 120, "slot": "CAFE_SERVE", "label": "整理露天餐桌" }
+      ]
+    },
+    {
+      "id": "D1",
+      "name": "送货司机",
+      "role": "driver",
+      "target": false,
+      "job": "driver",
+      "speed": 2.2,
+      "startNode": "N_SAFE_SE",
+      "safeNode": "N_SAFE_SE",
+      "fallbackNode": "N_SAFE_SE",
+      "schedule": [
+        { "node": "N_SAFE_SE", "dwell": 180, "slot": "LOADING_BAY", "label": "在南侧卸货点核对清单" },
+        { "node": "N_CROSS_S", "dwell": 120, "label": "在路边查看车流" }
+      ]
+    },
+    {
+      "id": "P1",
+      "name": "路人 P1",
+      "role": "passer",
+      "target": false,
+      "speed": 2.0,
+      "startNode": "N_CAFE_E",
+      "safeNode": "N_SAFE_SE",
+      "fallbackNode": "N_CAFE_E",
+      "schedule": [
+        { "node": "N_CAFE_E", "dwell": 90, "label": "在咖啡馆外驻足" },
+        { "node": "N_PLAZA_N", "dwell": 90, "label": "北侧街区漫步" }
+      ]
+    },
+    {
+      "id": "P2",
+      "name": "路人 P2",
+      "role": "passer",
+      "target": false,
+      "speed": 2.1,
+      "startNode": "N_PLAZA_N",
+      "safeNode": "N_SAFE_SW",
+      "fallbackNode": "N_PLAZA_N",
+      "schedule": [
+        { "node": "N_PLAZA_N", "dwell": 60, "label": "浏览街头橱窗" },
+        { "node": "N_PLAZA_SW", "dwell": 90, "label": "经过广场西口" },
+        { "node": "N_SITE_S", "dwell": 60, "label": "绕行工地南侧" }
+      ]
+    },
+    {
+      "id": "P3",
+      "name": "路人 P3",
+      "role": "passer",
+      "target": false,
+      "speed": 2.2,
+      "startNode": "N_CORNER_E",
+      "safeNode": "N_SAFE_SE",
+      "fallbackNode": "N_CORNER_E",
+      "schedule": [
+        { "node": "N_CORNER_E", "dwell": 18, "label": "沿东街行走" },
+        { "node": "N_CORNER", "dwell": 18, "label": "路过街角配电箱" },
+        { "node": "N_PLAZA_S", "dwell": 240, "label": "在街口看手机" },
+        { "node": "N_CORNER_S", "dwell": 180, "label": "沿南街口折返" },
+        { "node": "N_EAST_CURB", "dwell": 180, "label": "逛东南角商铺" }
+      ]
+    },
+    {
+      "id": "P4",
+      "name": "路人 P4",
+      "role": "passer",
+      "target": false,
+      "speed": 1.9,
+      "startNode": "N_CAFE_SE",
+      "safeNode": "N_SAFE_SE",
+      "fallbackNode": "N_CAFE_SE",
+      "schedule": [
+        { "node": "N_CAFE_SE", "dwell": 90, "label": "在东侧拐角等候" },
+        { "node": "N_EAST_CURB", "dwell": 120, "label": "前往东南路口" }
+      ]
+    },
+    {
+      "id": "P5",
+      "name": "路人 P5",
+      "role": "passer",
+      "target": false,
+      "speed": 2.0,
+      "startNode": "N_WEST_CURB",
+      "safeNode": "N_SAFE_SW",
+      "fallbackNode": "N_WEST_CURB",
+      "schedule": [
+        { "node": "N_WEST_CURB", "dwell": 180, "label": "在西南街角停留" },
+        { "node": "N_PLAZA_SW", "dwell": 120, "label": "经过木工区东口" },
+        { "node": "N_PAINT", "dwell": 10, "label": "穿行木工区通道" },
+        { "node": "N_CARP_S", "dwell": 180, "label": "停步观察木工台" }
+      ]
+    },
+    {
+      "id": "P6",
+      "name": "路人 P6",
+      "role": "passer",
+      "target": false,
+      "speed": 2.1,
+      "startNode": "N_SAFE_SW",
+      "safeNode": "N_SAFE_SW",
+      "fallbackNode": "N_SAFE_SW",
+      "schedule": [
+        { "node": "N_SAFE_SW", "dwell": 60, "label": "从西南路沿出发" },
+        { "node": "N_CROSS_S", "dwell": 30, "label": "等候过斑马线" },
+        { "node": "N_CROSS_N", "dwell": 180, "label": "走过斑马线北上" },
+        { "node": "N_WEST_CURB", "dwell": 180, "label": "沿西南角漫步" }
+      ]
+    },
+    {
+      "id": "P7",
+      "name": "路人 P7",
+      "role": "passer",
+      "target": false,
+      "speed": 2.0,
+      "startNode": "N_SAFE_SE",
+      "safeNode": "N_SAFE_SE",
+      "fallbackNode": "N_SAFE_SE",
+      "schedule": [
+        { "node": "N_SAFE_SE", "dwell": 150, "label": "在东南人行道休息" },
+        { "node": "N_SAFE_SW", "dwell": 150, "label": "沿南侧人行道散步" }
+      ]
+    }
+  ]
+}

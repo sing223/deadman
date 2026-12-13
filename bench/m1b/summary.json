@@ -1,0 +1,27 @@
+[
+  {
+    "name": "crowd-standard-1",
+    "frames": 7196,
+    "elapsed": 60007.6,
+    "fps": 119.918,
+    "p95": 8.5,
+    "p99": 8.5,
+    "max": 39,
+    "over50": 0,
+    "stepsPerSecond": 59.992,
+    "debt": 0,
+    "cumulativeDebt": 0,
+    "pathTotal": 221.1,
+    "pathMax": 0.3,
+    "callsMean": 62,
+    "callsMax": 62,
+    "triangles": 31866,
+    "active": 0,
+    "bodies": 0,
+    "branchActors": 0,
+    "particles": 0,
+    "entry": 0,
+    "exit": 0,
+    "actors": 13
+  }
+]

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>DEADMAN · 街角咖啡馆</title>
+  </head>
+  <body>
+    <canvas aria-label="咖啡馆三维白模"></canvas>
+    <div id="overlay">
+      <svg id="routes" width="100%" height="100%">
+        <defs>
+          <marker id="red" markerWidth="5" markerHeight="5" refX="4" refY="2" orient="auto">
+            <path fill="#fa4946" d="M0 0L4 2L0 4L1 2Z" />
+          </marker>
+          <marker id="blue" markerWidth="5" markerHeight="5" refX="4" refY="2" orient="auto">
+            <path fill="#00a5bc" d="M0 0L4 2L0 4L1 2Z" />
+          </marker>
+        </defs>
+        <g fill="none" stroke-width="3.4" stroke-dasharray="7 6">
+          <path id="pathT1" stroke="#fa4946" marker-end="url(#red)" />
+          <path id="pathN1" stroke="#00a5bc" marker-end="url(#blue)" />
+        </g>
+      </svg>
+      <button class="tag person" id="T1"><i data-lucide="crosshair"></i>目标 <b>T1</b></button>
+      <button class="tag person" id="N1"><i data-lucide="user-round"></i>路人 <b>N1</b></button>
+      <button class="tag" id="BELL"><i data-lucide="bell-ring"></i>取餐铃</button>
+      <button class="tag" id="DEVICE"><i data-lucide="layers"></i><span>地板机关</span></button>
+    </div>
+    <header>
+      <div id="brand">
+        <svg viewBox="0 0 16 16" fill="currentColor" width="38" height="38">
+          <path
+            fill-rule="evenodd"
+            d="M4 1H12V2H14V4H15V11H13V12H12V15H10V13H9V15H7V13H6V15H4V12H3V11H1V4H2V2H4Z M3 6V9H6V7H5V6Z M13 6H11V7H10V9H13Z M7 10V11H9V10Z"
+          />
+        </svg>
+        <strong>DEADMAN</strong><span class="divider"></span>
+        <h1>街角咖啡馆</h1>
+      </div>
+      <div id="objective"><i data-lucide="crosshair"></i><span>消灭目标 T1，避免波及路人</span></div>
+    </header>
+    <nav>
+      <button id="restart" title="重试" aria-label="重试"><i data-lucide="rotate-ccw"></i></button>
+      <button id="settings" title="设置" aria-label="设置"><i data-lucide="settings-2"></i></button>
+      <button id="help" title="操作说明" aria-label="操作说明"><i data-lucide="circle-help"></i></button>
+    </nav>
+    <div id="hint"></div>
+    <div id="tools">
+      <button id="vision"><i data-lucide="eye"></i>意向视野 <kbd>Tab</kbd></button>
+      <button id="home" title="镜头复位" aria-label="镜头复位">
+        <i data-lucide="locate-fixed"></i>
+      </button>
+    </div>
+    <div id="controls">
+      <span><i data-lucide="mouse"></i>拖动旋转</span>
+      <span>滚轮缩放</span>
+      <span>WASD 平移</span>
+    </div>
+    <div id="transport">
+      <button id="play" title="播放或暂停 (Space)" aria-label="播放或暂停">
+        <i data-lucide="play"></i>
+      </button>
+      <div id="time"><b id="counter">00:00.0</b><span id="status">已暂停</span></div>
+      <div class="divider"></div>
+      <div id="speeds"><button>0.5×</button><button class="active">1×</button><button>2×</button></div>
+      <div class="divider"></div>
+      <button id="plans" title="行动计划" aria-label="行动计划">
+        <i data-lucide="list-ordered"></i><b id="count">0</b>
+      </button>
+    </div>
+    <aside hidden id="panel"></aside>
+    <div id="shot" hidden>
+      地板机关 · T1 目标完成 <button id="skip">跳过特写 <kbd>Esc</kbd></button>
+    </div>
+    <dialog></dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

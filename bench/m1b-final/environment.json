@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-12T16:30:49.834Z",
+  "platform": "win32 10.0.26200",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028A0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "browser": "Headless Edge 158.0.4370.61",
+  "hz": "120",
+  "driver": "32.0.16.2101",
+  "build": "75a586df44142abec7dbbe52ca734891b820e533839befbc3b4978a75bf9538b",
+  "version": "0.2.0",
+  "level": "cafe-graybox",
+  "revision": 1,
+  "rules": 1,
+  "seed": 1,
+  "warm": 10000,
+  "sample": 60000,
+  "runs": 3
+}

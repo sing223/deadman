@@ -212,8 +212,9 @@ function makeBatch(parent: T.Object3D, mat: T.Material = matte) {
 export type BlockProps = {
   staticMeshes: T.Mesh[]
   clamp: T.Object3D
-  craneSwitch: T.Object3D
-  glass: T.Object3D
+  pipeBundle: T.Group
+  pipes: T.Mesh[]
+  bindingRope: T.Group
   hydrant: T.Object3D
   puddle: T.Mesh
   powerbox: T.Object3D
@@ -223,9 +224,11 @@ export type BlockProps = {
   paintBucket: T.Object3D
   paintSpill: T.Mesh
   trafficLight: T.Object3D
-  trafficLamp: T.Mesh
+  trafficRedLamp: T.Mesh
+  trafficGreenLamp: T.Mesh
   barricade: T.Object3D
   truck: T.Group
+  vehicles: Record<string, T.Group>
   pickables: ReturnType<typeof deviceHalos>['pickables']
 }
 
@@ -263,12 +266,12 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
       -Math.asin((ey - y) / len),
     )
   }
-  // Paving and road markings sit below the simulation's ground overlays.
-  b(0, -0.55, 0, 32.32, 0.38, 32.32, 0x455367)
-  b(0, -0.26, 0, 32, 0.2, 32, 0x988979)
+  // Paving and widened two-way road (Z in [8.4, 14.6], +2 m wider) sit below ground overlays.
+  b(0, -0.55, 1.0, 32.32, 0.38, 34.32, 0x455367)
+  b(0, -0.26, 1.0, 32, 0.2, 34, 0x988979)
   for (const [start, end, rows] of [
     [-16, 8.24, 24],
-    [12.76, 16, 3],
+    [14.76, 18, 3],
   ]) {
     const step = (end - start) / rows
     b(0, -0.1, (start + end) / 2, 32, 0.13, end - start, 0x897f74)
@@ -286,12 +289,12 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
         )
       }
   }
-  shade(0, 0, 38, 38, -0.79)
-  road.box(0, -0.12, 10.5, 32, 0.1, 4.2, 0x59606a)
+  shade(0, 1.0, 38, 40, -0.79)
+  road.box(0, -0.12, 11.5, 32, 0.1, 6.2, 0x59606a)
   for (const side of [-1, 1]) {
-    const z = 10.5 + side * 1.86
+    const z = 11.5 + side * 2.86
     for (let i = 0; i < 32; i++)
-      b(i - 15.5, -0.052, 10.5 + side * 2.14, 0.986, 0.14, 0.26, i % 3 ? 0xe8decf : 0xd4c9b5)
+      b(i - 15.5, -0.052, 11.5 + side * 3.14, 0.986, 0.14, 0.26, i % 3 ? 0xe8decf : 0xd4c9b5)
     shade(0, z, 32, 0.54, -0.066)
     for (const x of [-10, -1.8, 7.8, 14.2]) {
       b(x, -0.06, z, 0.84, 0.03, 0.4, C.ink)
@@ -299,23 +302,30 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
     }
     for (const x of [-0.72, 3.52]) {
       if (side < 0 && x > 0) continue
-      const bz = 10.5 + side * 2.52
+      const bz = 11.5 + side * 3.52
       b(x, 0.39, bz, 0.17, 0.78, 0.17, C.ink)
       b(x, 0.63, bz, 0.18, 0.13, 0.18, C.gold)
       shade(x, bz, 0.65, 0.65)
     }
   }
-  for (let x = -15; x <= 15; x += 2.6)
-    if (Math.abs(x - 1.5) > 2.2) road.box(x, -0.058, 10.5, 1.32, 0.03, 0.12, 0xffdfa0)
-  for (let j = 0; j < 6; j++)
+  // Double-yellow center divider & white crosswalk stop lines for two-way traffic
+  for (let x = -15; x <= 15; x += 2.6) {
+    if (Math.abs(x - 1.5) > 2.6) {
+      road.box(x, -0.058, 11.4, 1.38, 0.03, 0.09, 0xffdfa0)
+      road.box(x, -0.058, 11.6, 1.38, 0.03, 0.09, 0xffdfa0)
+    }
+  }
+  road.box(-2.2, -0.057, 13.05, 0.24, 0.03, 2.7, C.white)
+  road.box(5.2, -0.057, 9.95, 0.24, 0.03, 2.7, C.white)
+  for (let j = 0; j < 8; j++)
     for (let i = 0; i < 10; i++) {
       road.box(
         0.06 + i * 0.32,
         -0.059,
-        8.95 + j * 0.62,
+        8.92 + j * 0.72,
         0.316,
         0.026,
-        0.29 + rand() * 0.045,
+        0.34 + rand() * 0.045,
         rand() < 0.16 ? 0xc8c6b9 : C.white,
       )
     }
@@ -392,49 +402,113 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
   b(-8.7, 2.33, -5.6, 0.24, 0.44, 1.52, C.woodDark)
   b(-1.5, 2.33, -8.67, 0.24, 0.44, 1.66, C.woodDark)
   b(-1.5, 1.25, -9.43, 0.21, 2.5, 0.14, C.woodDark)
-  // Bracing stays above head height across the west approach. Leave the catwalk landing clear.
-  for (const x of [-6.52, -2.2]) {
-    for (const z of [-8, -4]) {
-      b(x, 2.52, z, 0.14, 5.04, 0.14, C.hazard)
-      b(x, 0.13, z, 0.31, 0.26, 0.31, C.steel)
-      shade(x, z, 1.04, 1.04)
-      for (const y of [0.4, 2.15, 3.1, 4.75]) b(x, y, z, 0.22, 0.14, 0.22, C.ink)
-      lights.box(x, 5.1, z, 0.16, 0.16, 0.16, 0xff5528)
-    }
-    for (const y of [2.15, 4.75]) {
-      b(x, y, -6, 0.14, 0.12, 4.12, C.steel)
-      for (const side of [-1, 1]) {
-        if (y === 2.15 && x < -4) continue
-        beam(x, y - 1.98, -6 + side * 2, x, y, -6 - side * 2, 0.08, C.silver)
+  // Tower Crane (塔吊起重机) at (-6.3, -8.7) — clear of all construction nav routes, jib over Z_GLASS (-4, -6)
+  {
+    const mx = -6.3
+    const mz = -8.7
+    const dx = -4.0 - mx
+    const dz = -6.0 - mz
+    const hookDist = Math.hypot(dx, dz)
+    const ux = dx / hookDist
+    const uz = dz / hookDist
+    const rx = -uz
+    const rz = ux
+    const jibYaw = Math.atan2(ux, uz)
+    const pt = (s: number, r: number): [number, number] => [mx + ux * s + rx * r, mz + uz * s + rz * r]
+
+    // Concrete ballast foundation & base bolts
+    b(mx, 0.24, mz, 1.65, 0.48, 1.65, 0x8b939c)
+    b(mx, 0.52, mz, 1.24, 0.14, 1.24, C.ink)
+    shade(mx, mz, 2.6, 2.6)
+    for (const sx of [-0.52, 0.52])
+      for (const sz of [-0.52, 0.52]) b(mx + sx, 0.54, mz + sz, 0.26, 0.12, 0.26, C.hazard)
+
+    // Vertical lattice mast (Y = 0.5 .. 6.95)
+    const half = 0.42
+    for (const sx of [-half, half])
+      for (const sz of [-half, half]) b(mx + sx, 3.74, mz + sz, 0.13, 6.48, 0.13, C.gold)
+    const bays = 6
+    const bayH = 6.3 / bays
+    for (let i = 0; i <= bays; i++) {
+      const y = 0.6 + i * bayH
+      for (const sz of [-half, half]) b(mx, y, mz + sz, half * 2 + 0.08, 0.09, 0.09, C.hazard)
+      for (const sx of [-half, half]) b(mx + sx, y, mz, 0.09, 0.09, half * 2 + 0.08, C.hazard)
+      if (i < bays) {
+        const y2 = y + bayH
+        const flip = i % 2 ? 1 : -1
+        beam(mx - half, y, mz - half, mx + half, y2, mz - half, 0.065, C.gold)
+        beam(mx + half, y, mz + half, mx - half, y2, mz + half, 0.065, C.gold)
+        beam(mx - half, y, mz + flip * half, mx - half, y2, mz - flip * half, 0.065, C.gold)
+        beam(mx + half, y, mz - flip * half, mx + half, y2, mz + flip * half, 0.065, C.gold)
       }
     }
-    for (const y of [2.94, 3.32]) b(x, y, -3.45, 0.08, 0.08, 1.18, C.gold)
-    b(x, 2.73, -2.92, 0.1, 1.28, 0.1, C.ink)
-  }
-  for (const z of [-8, -4]) b(-4.36, 4.75, z, 4.52, 0.19, 0.19, C.gold)
-  // Open the centre of the deck for the rising edge to N_SCAFF_TOP.
-  for (let i = 0; i < 5; i++) {
-    const z = -3.96 + i * 0.23
-    timber(-5.52, 2.13, z, 2.2, 0.14, 0.22, i % 2 ? C.wood : 0xcd9865)
-    timber(-2.84, 2.13, z, 1.48, 0.14, 0.22, i % 2 ? C.wood : 0xcd9865)
-  }
-  timber(-4, 2.13, -3.04, 0.84, 0.14, 0.24, C.wood)
-  for (let i = 0; i < 8; i++) b(-5.45, 0.23 + i * 0.26, -3.02, 0.56, 0.044, 0.06, C.steel)
-  for (const x of [-5.74, -5.16]) b(x, 1.08, -3.02, 0.05, 2.16, 0.08, C.steel)
-  for (const y of [2.92, 3.31]) b(-4.36, y, -2.92, 4.37, 0.07, 0.08, C.gold)
-  for (const side of [-1, 1]) {
-    const x = -4 + side * 0.26
-    for (const y of [4.92, 5.5]) b(x, y, -6.44, 0.1, 0.11, 5.88, C.hazard)
-    for (let j = 0; j < 12; j++) {
-      const z = -9.32 + j * 0.48
-      beam(x, j % 2 ? 5.5 : 4.92, z, x, j % 2 ? 4.92 : 5.5, z + 0.48, 0.08, C.gold)
+    // Mast access ladder on east face
+    for (let i = 0; i < 16; i++) b(mx + half + 0.08, 0.78 + i * 0.34, mz, 0.05, 0.04, 0.36, C.ink)
+
+    // Slewing turntable collar & operator cab cantilevered beside mast
+    b(mx, 6.84, mz, 1.12, 0.28, 1.12, C.ink, jibYaw)
+    const [cabX, cabZ] = pt(0.32, 0.88)
+    b(cabX, 6.08, cabZ, 0.96, 1.28, 1.24, C.hazard, jibYaw)
+    b(cabX, 6.68, cabZ, 1.06, 0.12, 1.34, C.ink, jibYaw)
+    // Cab tinted window facing jib / site
+    const [winX, winZ] = pt(0.88, 0.88)
+    b(winX, 6.18, winZ, 0.8, 0.72, 0.14, C.glass, jibYaw)
+    lights.box(cabX, 6.12, cabZ, 0.62, 0.42, 0.72, 0xffe4a0, jibYaw)
+
+    // A-frame Apex (塔尖) from Y = 6.95 to 8.95 + red aviation warning beacon
+    for (const sx of [-half, half])
+      for (const sz of [-half, half]) beam(mx + sx, 6.95, mz + sz, mx, 8.92, mz, 0.095, C.gold)
+    b(mx, 8.95, mz, 0.34, 0.22, 0.34, C.ink)
+    lights.box(mx, 9.15, mz, 0.22, 0.22, 0.22, 0xff4228)
+
+    // Horizontal triangular-truss Jib (counter-jib -3.2m .. jib tip +5.6m)
+    const jibStart = -3.2
+    const jibEnd = 5.6
+    const jibLen = jibEnd - jibStart
+    const jibMid = (jibStart + jibEnd) / 2
+    const [midX, midZ] = pt(jibMid, 0)
+    const [midLx, midLz] = pt(jibMid, -0.34)
+    const [midRx, midRz] = pt(jibMid, 0.34)
+    b(midLx, 6.96, midLz, 0.11, 0.11, jibLen, C.gold, jibYaw)
+    b(midRx, 6.96, midRz, 0.11, 0.11, jibLen, C.gold, jibYaw)
+    b(midX, 7.62, midZ, 0.12, 0.12, jibLen, C.hazard, jibYaw)
+    const jibSegs = 10
+    for (let i = 0; i <= jibSegs; i++) {
+      const s0 = jibStart + (jibLen * i) / jibSegs
+      const [lx, lz] = pt(s0, -0.34)
+      const [rxp, rzp] = pt(s0, 0.34)
+      const [tx, tz] = pt(s0, 0)
+      beam(lx, 6.96, lz, rxp, 6.96, rzp, 0.07, C.gold)
+      beam(lx, 6.96, lz, tx, 7.62, tz, 0.07, C.gold)
+      beam(rxp, 6.96, rzp, tx, 7.62, tz, 0.07, C.gold)
+      if (i < jibSegs) {
+        const s1 = jibStart + (jibLen * (i + 1)) / jibSegs
+        const [tx1, tz1] = pt(s1, 0)
+        beam(lx, 6.96, lz, tx1, 7.62, tz1, 0.06, C.hazard)
+        beam(rxp, 6.96, rzp, tx1, 7.62, tz1, 0.06, C.hazard)
+      }
     }
-    b(x, 4.54, -6, 0.043, 1.12, 0.043, C.ink)
-    b(x, 4.96, -6, 0.16, 0.42, 0.42, C.ink)
-    b(x, 4.96, -6, 0.18, 0.22, 0.22, C.silver)
+    // Counterweights at NW tail of counter-jib
+    for (let i = 0; i < 3; i++) {
+      const [cwx, cwz] = pt(-2.25 - i * 0.42, 0)
+      b(cwx, 7.22, cwz, 1.05, 0.88, 0.34, i % 2 ? C.steel : C.silver, jibYaw)
+    }
+    // Overhead steel stay cables from apex to jib and counter-jib
+    const [tipX, tipZ] = pt(4.65, 0)
+    const [tailX, tailZ] = pt(-2.95, 0)
+    beam(mx, 8.88, mz, tipX, 7.64, tipZ, 0.055, C.ink)
+    beam(mx, 8.88, mz, tailX, 7.64, tailZ, 0.055, C.ink)
+
+    // Hoist trolley directly over Z_GLASS (-4.0, -6.0) + twin steel hoist cables + hook block
+    b(-4.0, 6.76, -6.0, 0.88, 0.28, 0.92, C.ink, jibYaw)
+    b(-4.0, 6.62, -6.0, 0.36, 0.22, 0.36, C.hazard, jibYaw)
+    b(-4.0 - 0.14, 5.72, -6.0, 0.042, 2.02, 0.042, C.ink)
+    b(-4.0 + 0.14, 5.72, -6.0, 0.042, 2.02, 0.042, C.ink)
+    // Heavy yellow/black crane hook pulley block at Y = 4.68
+    b(-4.0, 4.72, -6.0, 0.46, 0.34, 0.3, C.gold)
+    b(-4.0, 4.72, -6.0, 0.48, 0.12, 0.32, C.ink)
+    b(-4.0, 4.46, -6.0, 0.14, 0.24, 0.14, C.ink)
   }
-  for (let i = 0; i < 3; i++) b(-4, 4.7 + i * 0.26, -9.02, 1.1, 0.24, 0.82, C.steel)
-  b(-4.67, 3.29, -7.8, 0.08, 3.04, 0.08, C.ink)
   // Pallets and bundled stock use the unused perimeter of the pad.
   for (let i = 0; i < 6; i++)
     for (let j = 0; j < 5; j++) {
@@ -639,10 +713,10 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
     [14.63, -2.2, 1.52],
     [14.04, 6.2, 1.35],
     [-14.27, -1.2, 1.49],
-    [-14.2, 14.3, 1.3],
-    [14.2, 14.3, 1.49],
-    [-6.4, 15.1, 1.03],
-    [8.32, 15.13, 1.17],
+    [-14.2, 16.3, 1.3],
+    [14.2, 16.3, 1.49],
+    [-6.4, 16.9, 1.03],
+    [8.32, 16.9, 1.17],
   ]) {
     b(x, 0.17, z, 1.46, 0.34, 1.46, 0xb8afa1)
     b(x, 0.35, z, 1.23, 0.09, 1.23, 0x614539)
@@ -664,8 +738,8 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
     [12.92, 8.04],
     [13.36, -2.76],
     [4.05, -4.28],
-    [-3.39, 14.8],
-    [5.34, 14.8],
+    [-3.39, 16.6],
+    [5.34, 16.6],
   ]) {
     b(x, 1.64, z, 0.117, 3.28, 0.117, 0x203439)
     for (const [y, w, h] of [
@@ -683,7 +757,7 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
     shade(x, z, 0.82, 0.82)
   }
   for (const [x, z] of [
-    [-4.21, 14.8],
+    [-4.21, 16.6],
     [13.54, 2.43],
     [-12.42, 0.12],
   ]) {
@@ -720,40 +794,72 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
   ]
   const { pickables, add } = deviceHalos(scene)
 
-  // CLAMP (on north scaffolding post)
+  // CLAMP (塔吊卷扬/捆扎卡扣 on mast at -5.9, 2.2, -8.5)
   const clampGroup = new T.Group()
-  clampGroup.position.set(-4.67, 1.8, -7.8)
+  clampGroup.position.set(-5.9, 2.2, -8.5)
   const clampBatch = makeBatch(clampGroup)
-  clampBatch.box(0, 0, 0, 0.55, 0.55, 0.55, C.gold)
+  clampBatch.box(0, 0, 0, 0.54, 0.56, 0.54, C.gold)
   clampBatch.box(0, 0.34, 0, 0.28, 0.22, 0.28, C.red)
+  clampBatch.box(0.3, 0, 0.08, 0.14, 0.32, 0.14, C.ink)
   clampBatch.build()
   scene.add(clampGroup)
-  add('CLAMP', clampGroup, 1.8, 0.83)
+  add('CLAMP', clampGroup, 2.2, 0.85)
 
-  // CRANE switch box (on east scaffolding post)
-  const craneGroup = new T.Group()
-  craneGroup.position.set(-2.2, 2.7, -6.0)
-  const craneBatch = makeBatch(craneGroup)
-  craneBatch.box(0, 0, 0, 0.52, 0.72, 0.45, C.gold)
-  craneBatch.box(0.28, 0.05, 0, 0.1, 0.28, 0.22, C.red)
-  staticMeshes.push(craneBatch.build())
-  scene.add(craneGroup)
-  add('CRANE', craneGroup, 2.7, 0.83)
-
-  // Suspended Tempered Glass Sheet over Z_GLASS (-4, -6)
-  const glass = new T.Mesh(
-    new T.BoxGeometry(2.5, 1.9, 0.14),
-    new T.MeshStandardMaterial({
-      color: C.glass,
-      transparent: true,
-      opacity: 0.62,
-      roughness: 0.12,
-      metalness: 0.2,
-    }),
-  )
-  glass.position.set(-4.0, 3.85, -6.0)
-  glass.castShadow = true
-  scene.add(glass)
+  // Suspended Steel Pipe Bundle (一捆钢管) + Clickable Binding Rope (CRANE: 钢管捆扎绳) over Z_GLASS (-4, -6)
+  const pipeBundle = new T.Group()
+  pipeBundle.position.set(-4.0, 3.6, -6.0)
+  const pipeGeo = new T.CylinderGeometry(0.135, 0.135, 2.65, 10)
+  pipeGeo.rotateZ(Math.PI / 2)
+  const pipeSideMat = new T.MeshStandardMaterial({
+    color: 0x9aa9b8,
+    metalness: 0.72,
+    roughness: 0.28,
+  })
+  const pipeEndMat = new T.MeshStandardMaterial({
+    color: 0x202730,
+    metalness: 0.35,
+    roughness: 0.8,
+  })
+  const pipeOffsets: [number, number][] = [
+    [-0.28, -0.14],
+    [0, -0.14],
+    [0.28, -0.14],
+    [-0.14, 0.11],
+    [0.14, 0.11],
+    [-0.14, -0.37],
+    [0.14, -0.37],
+  ]
+  const pipes: T.Mesh[] = pipeOffsets.map(([pz, py], i) => {
+    const m = new T.Mesh(pipeGeo, [pipeSideMat, pipeEndMat, pipeEndMat])
+    m.position.set(0, py, pz)
+    m.castShadow = true
+    m.receiveShadow = true
+    m.userData.baseY = py
+    m.userData.baseZ = pz
+    m.userData.idx = i
+    pipeBundle.add(m)
+    return m
+  })
+  // Prominent orange-gold binding ropes & lifting sling straps wrapping the bundle (clickable CRANE target!)
+  const bindingRope = new T.Group()
+  const ropeBatch = makeBatch(bindingRope)
+  for (const rx of [-0.66, 0.66]) {
+    // Tight strap wrapping around the 7-pipe bundle
+    ropeBatch.box(rx, 0.27, 0, 0.11, 0.08, 0.88, 0xff922b)
+    ropeBatch.box(rx, -0.53, 0, 0.11, 0.08, 0.88, 0xff922b)
+    ropeBatch.box(rx, -0.13, 0.44, 0.11, 0.84, 0.08, 0xff922b)
+    ropeBatch.box(rx, -0.13, -0.44, 0.11, 0.84, 0.08, 0xff922b)
+    // Diagonal sling cables meeting the overhead crane hook at (0, +0.9, 0)
+    const slingLen = Math.hypot(rx, 0.72)
+    ropeBatch.box(rx * 0.5, 0.56, 0, 0.06, slingLen, 0.06, 0xf2b749, 0, 0, rx > 0 ? 0.74 : -0.74)
+  }
+  // Center binding knot / release shackle on top of bundle
+  ropeBatch.box(0, 0.28, 0, 1.38, 0.09, 0.12, 0xff922b)
+  ropeBatch.box(0, 0.34, 0, 0.26, 0.2, 0.26, C.red)
+  ropeBatch.build()
+  pipeBundle.add(bindingRope)
+  scene.add(pipeBundle)
+  add('CRANE', pipeBundle, 3.6, 0.96)
 
   // HYDRANT
   const hydrantGroup = new T.Group()
@@ -864,19 +970,26 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
   paintSpill.visible = false
   scene.add(paintSpill)
 
-  // TRAFFIC light
+  // TRAFFIC light (two-lamp red/green signal pole on north curb Z = 8.15)
   const trafficGroup = new T.Group()
-  trafficGroup.position.set(3.5, 0, 8.6)
+  trafficGroup.position.set(3.5, 0, 8.15)
   const tfBatch = makeBatch(trafficGroup)
-  tfBatch.box(0, 1.5, 0, 0.2, 3.0, 0.2, C.ink)
-  tfBatch.box(0, 2.75, 0, 0.52, 1.05, 0.48, C.ink)
+  tfBatch.box(0, 1.65, 0, 0.2, 3.3, 0.2, C.ink)
+  tfBatch.box(0, 3.2, 0.34, 0.14, 0.14, 0.82, C.ink)
+  tfBatch.box(0, 2.86, 0.64, 0.54, 1.18, 0.44, C.ink)
+  tfBatch.box(0, 0.18, 0, 0.46, 0.36, 0.46, C.steel)
   staticMeshes.push(tfBatch.build())
-  const trafficLamp = new T.Mesh(
-    new T.BoxGeometry(0.32, 0.32, 0.52),
+  const trafficRedLamp = new T.Mesh(
+    new T.BoxGeometry(0.36, 0.32, 0.48),
+    new T.MeshBasicMaterial({ color: 0x3a1212 }),
+  )
+  trafficRedLamp.position.set(0, 3.12, 0.64)
+  const trafficGreenLamp = new T.Mesh(
+    new T.BoxGeometry(0.36, 0.32, 0.48),
     new T.MeshBasicMaterial({ color: 0x3be07c }),
   )
-  trafficLamp.position.set(0, 2.55, 0)
-  trafficGroup.add(trafficLamp)
+  trafficGreenLamp.position.set(0, 2.6, 0.64)
+  trafficGroup.add(trafficRedLamp, trafficGreenLamp)
   scene.add(trafficGroup)
   add('TRAFFIC', trafficGroup, 0.11, 0.91)
 
@@ -892,9 +1005,9 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
   scene.add(barricade)
   add('BARRICADE', barricade, 0.91, 1.01)
 
-  // Delivery Truck on South Road (Z = 10.5)
+  // Vehicle 1: Delivery Truck (V_TRUCK — Eastbound south lane Z = 13.05, facing +X)
   const truck = new T.Group()
-  truck.position.set(-14, 0, 10.5)
+  truck.position.set(-14, 0, 13.05)
   const trBatch = makeBatch(truck)
   // Cargo box
   trBatch.box(-0.7, 1.25, 0, 3.2, 1.85, 1.75, C.white)
@@ -928,11 +1041,62 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
   trBatch.build()
   scene.add(truck)
 
+  // Vehicle 2: Blue City Sedan (V_SEDAN — Westbound north lane Z = 9.95, facing -X)
+  const sedan = new T.Group()
+  sedan.position.set(12.5, 0, 9.95)
+  const sdBatch = makeBatch(sedan)
+  sdBatch.box(0, 0.64, 0, 3.25, 0.68, 1.56, 0x366fa8)
+  sdBatch.box(0.18, 1.18, 0, 1.68, 0.52, 1.4, 0x366fa8)
+  sdBatch.box(-0.68, 1.16, 0, 0.12, 0.44, 1.28, 0x89c4e1) // front windshield (-X)
+  sdBatch.box(1.02, 1.16, 0, 0.1, 0.4, 1.26, 0x4b748a) // rear window (+X)
+  sdBatch.box(-1.62, 0.42, 0, 0.12, 0.2, 1.6, C.ink) // front bumper
+  sdBatch.box(1.62, 0.42, 0, 0.12, 0.2, 1.6, C.ink) // rear bumper
+  for (const side of [-1, 1]) {
+    sdBatch.box(0.18, 1.17, side * 0.72, 1.38, 0.38, 0.04, 0x456b84)
+    sdBatch.box(-1.65, 0.68, side * 0.52, 0.08, 0.18, 0.32, 0xffefb4) // headlights (-X)
+    sdBatch.box(1.65, 0.68, side * 0.52, 0.08, 0.18, 0.3, C.red) // taillights (+X)
+    for (const wx of [-1.02, 1.02]) {
+      sdBatch.box(wx, 0.28, side * 0.76, 0.52, 0.52, 0.22, C.ink)
+      sdBatch.box(wx, 0.28, side * 0.88, 0.26, 0.26, 0.05, C.silver)
+    }
+  }
+  sdBatch.build()
+  scene.add(sedan)
+
+  // Vehicle 3: White/Teal Commercial Van (V_VAN — Eastbound south lane Z = 13.05, facing +X)
+  const van = new T.Group()
+  van.position.set(14.5, 0, 13.05)
+  const vnBatch = makeBatch(van)
+  vnBatch.box(-0.15, 1.02, 0, 3.55, 1.38, 1.66, 0xf2f4f5)
+  vnBatch.box(-0.15, 0.76, 0.85, 3.45, 0.24, 0.04, 0x2da89a)
+  vnBatch.box(-0.15, 0.76, -0.85, 3.45, 0.24, 0.04, 0x2da89a)
+  vnBatch.box(1.64, 1.16, 0, 0.1, 0.58, 1.44, 0x89c4e1) // front windshield (+X)
+  vnBatch.box(-0.35, 1.78, 0, 2.2, 0.08, 1.38, C.steel) // roof rack
+  vnBatch.box(1.68, 0.42, 0, 0.14, 0.22, 1.72, C.ink)
+  for (const side of [-1, 1]) {
+    vnBatch.box(1.06, 1.18, side * 0.85, 0.86, 0.48, 0.04, 0x42667a)
+    vnBatch.box(1.68, 0.68, side * 0.58, 0.08, 0.2, 0.3, 0xffefb4) // headlights (+X)
+    vnBatch.box(-1.95, 0.68, side * 0.6, 0.08, 0.26, 0.22, C.red) // taillights (-X)
+    for (const wx of [-1.15, 1.05]) {
+      vnBatch.box(wx, 0.31, side * 0.82, 0.58, 0.58, 0.22, C.ink)
+      vnBatch.box(wx, 0.31, side * 0.94, 0.28, 0.28, 0.05, C.silver)
+    }
+  }
+  vnBatch.build()
+  scene.add(van)
+
+  const vehicles: Record<string, T.Group> = {
+    V_TRUCK: truck,
+    V_SEDAN: sedan,
+    V_VAN: van,
+  }
+
   return {
     staticMeshes,
     clamp: clampGroup,
-    craneSwitch: craneGroup,
-    glass,
+    pipeBundle,
+    pipes,
+    bindingRope,
     hydrant: hydrantGroup,
     puddle,
     powerbox: powerGroup,
@@ -942,9 +1106,11 @@ export function buildBlockScene(scene: T.Scene, level: BlockLevel): BlockProps {
     paintBucket,
     paintSpill,
     trafficLight: trafficGroup,
-    trafficLamp,
+    trafficRedLamp,
+    trafficGreenLamp,
     barricade,
     truck,
+    vehicles,
     pickables,
   }
 }

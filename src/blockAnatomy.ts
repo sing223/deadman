@@ -70,6 +70,28 @@ export function cutFaces(fig: Figure, type: DeathType) {
       meshes.push(blocks(fig.nodes[top ? 1 : 0], list))
     }
   }
+  if (type === 'pipe_crush') {
+    const chestEdge: Block[] = [
+      [0, 0.02, 0, 0.52, 0.08, 0.36, 0x6d091e],
+      [0, 0.06, 0.04, 0.44, 0.05, 0.3, red],
+      [0, 0.03, -0.05, 0.09, 0.11, 0.09, bone],
+    ]
+    for (const side of [-1, 1]) {
+      chestEdge.push(
+        [side * 0.14, 0.05, 0.02, 0.05, 0.08, 0.11, bone],
+        [side * 0.21, 0.01, -0.02, 0.12, 0.06, 0.14, pink],
+      )
+    }
+    const crushedLower: Block[] = [
+      [0, 0.04, 0, 0.64, 0.22, 0.42, 0x7b0a20],
+      [-0.18, -0.14, 0, 0.32, 0.36, 0.32, red],
+      [0.18, -0.14, 0, 0.32, 0.36, 0.32, red],
+      [0.08, -0.05, -0.08, 0.12, 0.16, 0.12, bone],
+      [-0.14, -0.22, -0.06, 0.1, 0.18, 0.1, bone],
+      [0, -0.08, 0.08, 0.48, 0.24, 0.24, pink],
+    ]
+    meshes.push(blocks(fig.nodes[1], chestEdge), blocks(fig.nodes[0], crushedLower))
+  }
   return () =>
     meshes.forEach((m) => {
       m.removeFromParent()

@@ -103,9 +103,10 @@ test('M2 four death sequences, fixed physics, pulse envelope, sleep and cleanup'
   actor.pose(-10.5, 0, 5, 0, 0, false)
   const before = state(actor)
   const mats = actor.nodes.map((n) => n.material)
-  for (const type of ['bisect', 'decapitate', 'electrocute', 'crush'] as const) {
+  for (const type of ['bisect', 'decapitate', 'pipe_crush', 'electrocute', 'crush'] as const) {
     const pulses: boolean[] = []
     let smoke = 0
+    let dust = 0
     const animation = animateDeath(
       scene,
       actor,
@@ -118,6 +119,9 @@ test('M2 four death sequences, fixed physics, pulse envelope, sleep and cleanup'
         smoke() {
           smoke++
         },
+        dustCloud() {
+          dust++
+        },
       },
       preset(),
     )
@@ -128,6 +132,11 @@ test('M2 four death sequences, fixed physics, pulse envelope, sleep and cleanup'
         const snap = animation.stats()
         if (type === 'bisect') assert.deepEqual([snap.links, snap.joints, snap.broken], [6, 14, false])
         if (type === 'decapitate') assert.equal(snap.bodies, 1)
+        if (type === 'pipe_crush') {
+          assert.equal(dust, 1, 'pipe_crush must trigger impact dust cloud')
+          assert.ok(snap.lowerScale < 0.2, 'pelvis & legs must be crushed flat under pipes')
+          assert.equal(snap.upperScale, 1, 'chest-up torso must remain intact')
+        }
         if (type === 'electrocute') assert.notEqual(actor.nodes[0].material, mats[0])
         if (type === 'crush') assert.ok(Math.abs(snap.scaleY - 0.1) < 0.001)
       }
@@ -144,6 +153,7 @@ test('M2 four death sequences, fixed physics, pulse envelope, sleep and cleanup'
     }
     assert.equal(animation.stats().active, 0)
     animation.free()
+    assert.equal(actor.nodes[1].parent, actor.nodes[0])
     assert.deepEqual(state(actor), before)
     assert.equal(scene.children.length, 1)
     assert.equal(actor.group.getObjectsByProperty('isInstancedMesh', true).length, 0)

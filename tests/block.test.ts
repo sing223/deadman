@@ -223,7 +223,7 @@ test('AT-14 L1-L4 positive & negative controls, plus full Route A (S) and Route 
   )
   assert.equal(simB.rank, 'S')
   assert.equal(simB.casualties, 0)
-  assert.equal(simB.chainTick, 926)
+  assert.equal(simB.chainTick, 938)
   assert.equal(simB.events.filter((e) => e.kind === 'chain').length, 1)
   const death = simB.actors.get('T1')!.death!
   assert.equal(death.type, 'crush')
@@ -254,7 +254,7 @@ test('L4 requires truck contact during escape, no hit at activation or on late/m
   assert.equal(blocked.chainTick, undefined)
 
   const active = runBlock(routeBPlans, 910)
-  assert.equal(active.truckX, -14)
+  assert.ok(active.vehicles.every((v) => v.x < -0.5 || v.x > 3.5))
   assert.ok(active.insideZone('T1', 'Z_ROAD'))
   assert.ok(!active.dead.has('T1'))
   for (const orders of [[], [onEnter('TRAFFIC', 'T1', 'Z_ROAD', 60)]]) {
@@ -356,8 +356,12 @@ test('AT-15 ranking boundaries (S/A/A/B), unrelated order does not grant S, dupl
     },
   ]
   const simDup = new BlockSimulation(validateBlockLevel(dup))
-  // CLAMP (prep 18 -> tick 18), CRANE at tick 24 (prep 24 -> resolves tick 48), TRAFFIC at tick 18 (truck overlaps relocated crossing at tick 48)
-  simDup.submit([timed('CLAMP', 0), timed('CRANE', 24), timed('TRAFFIC', 18)])
+  // CLAMP (prep 18 -> tick 18), CRANE at tick 24 (prep 24 -> resolves tick 48), TRAFFIC at tick 30 (prep 18 -> resolves tick 48)
+  simDup.submit([timed('CLAMP', 0), timed('CRANE', 24), timed('TRAFFIC', 30)])
+  while (simDup.next < 48) simDup.step()
+  // Align lead truck bumper right behind relocated crossing at tick 48 so TRAFFIC + CRANE strike simultaneously
+  simDup.vehicles[0].x = -6.2
+  simDup.vehicles[0].speed = 8
   while (!simDup.rank && simDup.next < 100) simDup.step()
   assert.equal(simDup.casualties, 1, 'P1 hit twice in same tick must only count once')
   assert.equal(simDup.events.filter((e) => e.kind === 'death' && e.source === 'P1').length, 1)
@@ -474,9 +478,9 @@ test('M2 four openings combine two T1 causes with two T3 routes', () => {
     return [sim.actors.get('T1')!.death!.type, fallback, sim.last]
   })
   assert.deepEqual(signatures, [
-    ['decapitate', false, 523],
-    ['crush', true, 2440],
-    ['crush', false, 926],
-    ['decapitate', true, 2152],
+    ['pipe_crush', false, 523],
+    ['crush', true, 2525],
+    ['crush', false, 945],
+    ['pipe_crush', true, 2278],
   ])
 })

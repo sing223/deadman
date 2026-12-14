@@ -10,6 +10,7 @@
     "test:retry": "node tests/retries.mjs",
     "test:presentation": "node tests/presentation.mjs",
     "test:m2": "node tests/blockBrowser.mjs",
+    "test:ext": "node tests/extensionsBrowser.mjs",
     "format": "prettier --write src tests scripts vite.config.ts index.html tsconfig.json",
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",

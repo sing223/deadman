@@ -35,11 +35,14 @@ import {
   createBlockLevel,
   fmtSec,
   rankTitle,
+  type BlockLevel,
   type BlockPlan,
   type CloseUpMode,
   type DeviceId,
   type TriggerSpec,
 } from './blockSim.ts'
+import { dailySeed, type RunMode } from './primitives.ts'
+import { attachLevelEditor } from './editor.ts'
 import { createBlockWorld } from './blockWorld.ts'
 import { openings } from './blockPlans.ts'
 import { preset } from './effects.ts'
@@ -75,7 +78,7 @@ const icons = {
   AlertTriangle,
 }
 
-const deviceIcon: Record<DeviceId, string> = {
+const deviceIcon: Record<string, string> = {
   CLAMP: 'wrench',
   CRANE: 'layers',
   HYDRANT: 'droplets',
@@ -85,6 +88,33 @@ const deviceIcon: Record<DeviceId, string> = {
   TRAFFIC: 'traffic-cone',
   BARRICADE: 'construction',
 }
+const iconForDevice = (id: string, kind?: string) =>
+  deviceIcon[id] ??
+  (kind === 'rolling'
+    ? 'traffic-cone'
+    : kind === 'surface'
+      ? 'droplets'
+      : kind === 'domino'
+        ? 'layers'
+        : kind === 'noise'
+          ? 'bell-ring'
+          : 'wrench')
+
+const CLEAR_KEY = 'deadman.cleared.block-construction-cafe'
+function isChaosUnlocked(): boolean {
+  try {
+    return localStorage.getItem(CLEAR_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function markLevelCleared() {
+  try {
+    localStorage.setItem(CLEAR_KEY, '1')
+  } catch {
+    // Storage unavailable (ADR-008): continue session safely
+  }
+}
 
 const priorityLabel: Record<string, string> = {
   P0: '已死亡',
@@ -92,6 +122,15 @@ const priorityLabel: Record<string, string> = {
   P2: '职业响应',
   P3: '调查异常',
   P4: '日常巡逻',
+}
+
+const modelLabel: Record<string, string> = {
+  foreman: '包工头',
+  office: '上班族',
+  delivery: '外卖员',
+  police: '警察',
+  woman: '女人',
+  passer: '路人',
 }
 
 const paint = () => createIcons({ icons })
@@ -105,7 +144,26 @@ export function startBlockMode() {
   const objSpan = document.querySelector('#objective span')
   if (objSpan) objSpan.textContent = '消灭全部 3 名目标，编排连锁意外并控制附带伤亡'
 
-  let sim = new BlockSimulation(createBlockLevel())
+  const search = new URLSearchParams(location.search)
+  const editorMode = search.has('editor')
+  let activeLevel: BlockLevel = createBlockLevel()
+  let runMode: RunMode =
+    search.get('mode') === 'chaos'
+      ? 'chaos'
+      : search.get('mode') === 'daily'
+        ? 'daily'
+        : 'standard'
+  let runSeed =
+    runMode === 'daily'
+      ? dailySeed()
+      : search.has('seed') && Number.isSafeInteger(Number(search.get('seed')))
+        ? Math.max(1, Number(search.get('seed')))
+        : runMode === 'chaos'
+          ? 42
+          : activeLevel.seed
+  let playtesting = !editorMode
+
+  let sim = new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
   let clock = new BlockClock()
   let draft: BlockPlan[] = []
   let changed = false
@@ -256,7 +314,11 @@ export function startBlockMode() {
           </button>`
         })
         .join('') +
-      `<div class="cas-pill">目标 <b>${sim.targetsDead}/${sim.targetsTotal}</b> · 波及 <b>${sim.casualties}</b> 人</div>`
+      `<div class="cas-pill">目标 <b>${sim.targetsDead}/${sim.targetsTotal}</b> · 波及 <b>${sim.casualties}</b> 人${
+        sim.mode !== 'standard'
+          ? ` · <span class="seed-tag">${sim.mode === 'daily' ? '每日' : '混沌'} #${sim.seed}</span>`
+          : ''
+      }</div>`
     targetBar.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach((b) => {
       b.onclick = () => {
         const id = b.dataset.follow!
@@ -548,7 +610,7 @@ export function startBlockMode() {
         titleBar(
           `${a.def.target ? '目标' : a.def.job ? '职业角色' : '路人'} · ${a.def.id} ${a.def.name}`,
         ) +
-          `<p>状态：<b>${priorityLabel[a.priority]}</b></p>
+          `<p>状态：<b>${priorityLabel[a.priority]}</b> · 外观：<b>${modelLabel[a.modelType] ?? a.modelType}</b></p>
           <p id="actor-intent">当前意向：${a.intentLabel}</p>
           ${a.rerouteReason ? `<div class="note">改道原因：${a.rerouteReason}</div>` : ''}
           ${a.heldSlot ? `<small>占用站位：${a.heldSlot}</small>` : ''}
@@ -623,7 +685,8 @@ export function startBlockMode() {
       )
       .join('')
     const sourceOpts = [
-      ...sim.level.devices
+      ...[...sim.devices.values()]
+        .map((rt) => rt.def)
         .filter((d) => d.id !== deviceId)
         .map(
           (d) =>
@@ -746,13 +809,14 @@ export function startBlockMode() {
 
   function queuePanel() {
     const list = clock.paused ? draft : sim.draft()
-    const shortcuts = sim.level.devices
-      .map((d) => {
+    const shortcuts = [...sim.devices.values()]
+      .map((rt) => {
+        const d = rt.def
         const unavailable = sim.deviceUnavailable(d.id, !clock.paused)
         const planned = list.some((p) => p.device === d.id)
         return `<button type="button" data-quick-dev="${d.id}" class="${planned ? 'planned' : ''}"
-        title="${unavailable || d.description}" ${sim.devices.get(d.id)!.used ? 'disabled' : ''}>
-        <i data-lucide="${deviceIcon[d.id]}"></i>${d.name}</button>`
+        title="${unavailable || d.description}" ${rt.used && d.consumable ? 'disabled' : ''}>
+        <i data-lucide="${iconForDevice(d.id, d.primitive?.kind)}"></i>${d.name}</button>`
       })
       .join('')
     show(
@@ -816,13 +880,14 @@ export function startBlockMode() {
     }
   }
 
-  function retry(keepOpening: boolean) {
+  function rebuildSim(keepOpening: boolean, nextLevel: BlockLevel = activeLevel) {
     previous = sim.rank
       ? `上局 ${sim.rank} 级 · ${rankTitle(sim.rank)}（波及 ${sim.casualties} 人）`
       : ''
+    activeLevel = structuredClone(nextLevel)
     draft = keepOpening ? structuredClone(sim.opening) : []
     changed = draft.length > 0
-    sim = new BlockSimulation(createBlockLevel())
+    sim = new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
     const { speed, closeUpMode } = clock
     clock = new BlockClock()
     clock.speed = speed
@@ -831,6 +896,7 @@ export function startBlockMode() {
     wasShot = shownResult = false
     notice = ''
     world.release()
+    world.syncPrimitives(sim)
     world.resetCamera()
     dialog.close()
     hide()
@@ -839,9 +905,14 @@ export function startBlockMode() {
     if (changed) queuePanel()
   }
 
+  function retry(keepOpening: boolean) {
+    rebuildSim(keepOpening, activeLevel)
+  }
+
   function resultPanel() {
     shownResult = true
     const rank = sim.rank
+    if (rank) markLevelCleared()
     const titleText = rank ? `通关 · ${rankTitle(rank)}` : '已无已知机会'
     const summary = rank
       ? rank === 'S'
@@ -881,6 +952,7 @@ export function startBlockMode() {
   })
 
   on('settings', () => {
+    const unlocked = isChaosUnlocked() || runMode !== 'standard'
     modal(
       '设置',
       `<label>特写模式
@@ -898,9 +970,21 @@ export function startBlockMode() {
       <label><input type="checkbox" id="shake">镜头震动</label>
       <label><input type="checkbox" id="simple">简化演出</label>
       <hr>
+      <label>局制与道具种子（${unlocked ? '已解锁随机模式' : '通关标准局后解锁混沌/每日种子'}）
+        <select id="run-mode">
+          <option value="standard" ${runMode === 'standard' ? 'selected' : ''}>标准局（固定 Seed 1 · 经典解谜）</option>
+          <option value="chaos" ${runMode === 'chaos' ? 'selected' : ''}>混沌种子局（按 Seed 刷新随机道具槽）</option>
+          <option value="daily" ${runMode === 'daily' ? 'selected' : ''}>每日种子局（今日 ${dailySeed()}）</option>
+        </select>
+      </label>
+      <label id="seed-row" ${runMode === 'chaos' ? '' : 'hidden'}>关卡种子（整数，重试保留同局随机道具）
+        <input id="run-seed" type="number" min="1" step="1" value="${runSeed}">
+      </label>
+      <hr>
       <label>切换场景
         <select id="scene-select">
           <option value="block" selected>M2 街角工地与咖啡馆（完整街区）</option>
+          <option value="editor">内嵌关卡编辑器 (?editor=1)</option>
           <option value="cafe">M1B 街角咖啡馆（灰盒回归）</option>
           <option value="lab">M1B 13 人压力测试</option>
         </select>
@@ -908,6 +992,9 @@ export function startBlockMode() {
     )
     const modeSel = $('closeup-mode') as HTMLSelectElement
     const qualSel = $('quality') as HTMLSelectElement
+    const runModeSel = $('run-mode') as HTMLSelectElement
+    const seedRow = $('seed-row')
+    const seedInput = $('run-seed') as HTMLInputElement
     const sceneSel = $('scene-select') as HTMLSelectElement
     const fields = ['shadows', 'particles', 'shake', 'simple'] as const
     const fill = (vals: typeof world.quality) => {
@@ -917,16 +1004,36 @@ export function startBlockMode() {
     qualSel.value = world.quality.simple ? 'low' : 'std'
     fill(world.quality)
     qualSel.onchange = () => fill(preset(qualSel.value === 'low'))
+    runModeSel.onchange = () => {
+      seedRow.hidden = runModeSel.value !== 'chaos'
+    }
     on('save', () => {
       for (const f of fields) world.quality[f] = ($(f) as HTMLInputElement).checked
       clock.closeUpMode = modeSel.value as CloseUpMode
       if (clock.closeUpMode === 'off') clock.skip()
+      if (sceneSel.value === 'editor') {
+        location.search = '?editor=1'
+        return
+      }
       if (sceneSel.value === 'cafe') {
         location.search = '?level=cafe'
         return
       }
       if (sceneSel.value === 'lab') {
         location.search = '?lab=1'
+        return
+      }
+      const nextMode = runModeSel.value as RunMode
+      const nextSeed =
+        nextMode === 'standard'
+          ? activeLevel.seed
+          : nextMode === 'daily'
+            ? dailySeed()
+            : Math.max(1, Math.floor(seedInput.valueAsNumber || 42))
+      if (nextMode !== runMode || nextSeed !== runSeed) {
+        runMode = nextMode
+        runSeed = nextSeed
+        rebuildSim(false, activeLevel)
         return
       }
       dialog.close()
@@ -1117,15 +1224,45 @@ export function startBlockMode() {
     requestAnimationFrame(frame)
   }
 
+  // Mount embedded ?editor=1 toolchain sharing the exact Three.js renderer & simulator!
+  if (editorMode) {
+    attachLevelEditor({
+      getLevel: () => activeLevel,
+      setLevel: (next) => {
+        activeLevel = structuredClone(next)
+        if (!playtesting) {
+          sim = new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
+          world.syncPrimitives(sim)
+        }
+      },
+      getSim: () => sim,
+      world,
+      onEnterPlaytest: (level) => {
+        playtesting = true
+        rebuildSim(false, level)
+      },
+      onExitPlaytest: () => {
+        playtesting = false
+        pause()
+        rebuildSim(false, activeLevel)
+      },
+      isPlaytesting: () => playtesting,
+    })
+  }
+
   // Expose read-only QA inspection hook when ?qa=1
   if (new URLSearchParams(location.search).has('qa')) {
     Object.assign(window, {
       inspectBlock: () => ({
         ...world.stats(),
+        seed: sim.seed,
+        mode: sim.mode,
         tick: sim.last,
         chainTick: sim.chainTick,
         shot: clock.shot,
         truckX: sim.truckX,
+        trafficLightPhase: sim.trafficLightPhase,
+        vehicles: sim.vehicles.map((v) => ({ id: v.id, x: v.x, z: v.z, lane: v.lane, speed: v.speed })),
         rank: sim.rank,
         casualties: sim.casualties,
         targetsDead: sim.targetsDead,

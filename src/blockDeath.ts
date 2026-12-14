@@ -13,6 +13,7 @@ export interface DeathEffects {
   burst(x: number, z: number, type: DeathType, q: Quality): void
   spray(position: T.Vector3, direction: T.Vector3, strong: boolean): void
   smoke(position: T.Vector3): void
+  dustCloud?(x: number, z: number, q: Quality): void
 }
 
 // All coordinates handed to Rapier are world-space. Each victim has its own local
@@ -41,6 +42,7 @@ export function animateDeath(
   const joints: R.ImpulseJoint[] = []
   let detach: (() => void) | undefined
   let electric: ReturnType<typeof electricLayer> | undefined
+  let detachedTorso = false
   let ticks = 0,
     debt = 0,
     broken = false
@@ -141,11 +143,55 @@ export function animateDeath(
     if (ticks === 0) {
       detach = cutFaces(fig, type)
       fx.burst(start.x, start.z, type, q)
+      if (type === 'pipe_crush') {
+        fx.dustCloud?.(start.x, start.z, q)
+        group.add(nodes[1])
+        detachedTorso = true
+      }
       if (type === 'electrocute') electric = electricLayer(fig)
       if (type === 'decapitate') bind(2)
       if (type === 'bisect') {
         nodes.forEach((_, i) => bind(i))
         chain()
+      }
+    }
+    if (type === 'pipe_crush') {
+      // Heavy steel pipes pin & pulverize everything from the lower chest down (pelvis + legs)
+      // while the intact upper chest, head and arms protrude forward onto the concrete.
+      const k = T.MathUtils.smoothstep(t, 0, 0.1)
+      const struggle = t < 0.9 ? (1 - t / 0.9) * Math.sin(t * 24) : 0
+      const slump = T.MathUtils.smoothstep(t, 0.72, 1.35)
+      group.rotation.y = 0.18
+      // Lower body (pelvis + both legs): flattened flat under the pipes (local Z -> world Y)
+      nodes[0].position.set(0, 0.55 * (1 - k) + 0.045 * k, -0.08 * k)
+      nodes[0].rotation.set((k * Math.PI) / 2, 0, 0)
+      nodes[0].scale.set(1 + 0.45 * k, 1 + 0.12 * k, 1 - 0.86 * k)
+      nodes[7].rotation.set(0.14 * k, 0, -0.22 * k)
+      nodes[8].rotation.set(-0.08 * k, 0, 0.26 * k)
+      // Upper body (chest + head + arms): completely intact scale (1,1,1), sticking out toward +Z
+      nodes[1].scale.setScalar(1)
+      nodes[1].position.set(0, 0.65 * (1 - k) + (0.18 - 0.04 * slump) * k, 0.16 * k)
+      nodes[1].rotation.set(
+        k * (Math.PI / 2 - 0.16 + 0.15 * slump + 0.07 * struggle),
+        0.08 * struggle,
+        0.06 * struggle,
+      )
+      // Head lifts weakly during struggle then slumps to the side on the pavement
+      nodes[2].rotation.set(
+        k * (-0.34 + 0.42 * slump - 0.18 * Math.abs(struggle)),
+        k * (0.35 * slump + 0.22 * struggle),
+        k * (0.28 * slump),
+      )
+      // Arms reach forward clawing the concrete, then go limp
+      nodes[3].rotation.set(k * (-2.35 + 0.35 * slump + 0.22 * struggle), 0, k * (-0.38 - 0.25 * slump))
+      nodes[5].rotation.set(k * (-2.25 + 0.42 * slump - 0.22 * struggle), 0, k * (0.36 + 0.28 * slump))
+      nodes[4].rotation.set(k * (-0.55 + 0.38 * slump), 0, 0)
+      nodes[6].rotation.set(k * (-0.62 + 0.42 * slump), 0, 0)
+      if (q.particles && t < 1.35 && ticks % (q.simple ? 8 : 3) === 0) {
+        p.set(0, 0.04, 0)
+        nodes[1].localToWorld(p)
+        normal.set(ticks % 2 ? 0.85 : -0.85, 0.28, 0.45).normalize()
+        fx.spray(p, normal, t < 0.45)
       }
     }
     if (type === 'crush') {
@@ -237,6 +283,8 @@ export function animateDeath(
         links: links.length,
         broken,
         scaleY: group.scale.y,
+        lowerScale: nodes[0].scale.z,
+        upperScale: nodes[1].scale.y,
         headGap: nodes[2].getWorldPosition(p).distanceTo(nodes[1].getWorldPosition(normal)),
       }
     },
@@ -248,11 +296,16 @@ export function animateDeath(
         mesh.dispose()
       }
       world.free()
+      if (detachedTorso) {
+        nodes[0].add(nodes[1])
+        detachedTorso = false
+      }
       group.matrixAutoUpdate = true
       group.scale.setScalar(1)
       group.position.copy(start)
       group.quaternion.copy(pose)
       nodes.forEach((n, i) => {
+        n.scale.setScalar(1)
         n.position.copy(saved[i].p)
         n.quaternion.copy(saved[i].r)
       })

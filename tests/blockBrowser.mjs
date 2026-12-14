@@ -69,6 +69,11 @@ try {
   assert.equal(await p.locator('.dev-tag').count(), 0)
   assert.equal(init.halos, 8)
   assert.equal(Object.keys(init.haloPoints).length, 8)
+  assert.equal(init.vehicleCount, 3, 'widened road must render 3 continuous vehicles')
+  const modelValues = Object.values(init.npcModels)
+  for (const arch of ['office', 'delivery', 'police', 'woman']) {
+    assert.ok(modelValues.includes(arch), `rendered NPCs must include ${arch}`)
+  }
   assert.ok(init.staticCalls > 0 && init.staticCalls <= 24)
   assert.ok(init.beams && init.dust && init.shadows && init.lamps === 2)
   assert.equal(await p.locator('#m2-links .link-caption rect').count(), 4)
@@ -84,11 +89,11 @@ try {
   const [x, y] = init.haloPoints.CLAMP
   await p.mouse.move(x - 14, y)
   await tip.waitFor()
-  assert.match(await tip.innerText(), /吊臂卡扣/)
+  assert.match(await tip.innerText(), /捆扎卡扣/)
   await shot('m2-tooltip')
   await p.mouse.click(x - 14, y)
   await p.locator('#plan-form').waitFor()
-  assert.equal(await p.locator('#panel h2').innerText(), '吊臂卡扣')
+  assert.equal(await p.locator('#panel h2').innerText(), '捆扎卡扣')
   await p.locator('#close').click()
 
   // 1. Toggle Reaper Vision off and back on
@@ -204,7 +209,7 @@ try {
   await p.locator('#tl-commit').click()
   await p.locator('#panel .grade').waitFor({ timeout: 45000 })
   const live = await state()
-  assert.equal(live.chainTick, 926)
+  assert.equal(live.chainTick, 945)
   assert.equal(live.rank, 'S')
   const sample = await p.evaluate(() => window.framesM2)
   const intervals = sample
@@ -261,10 +266,11 @@ try {
   assert.equal((await advance(450)).effects[0].broken, true)
   await shot('m2-split')
   await advance(1270)
-  await atShot(410, 'decapitate')
-  const head = await advance(1490)
-  assert.ok(head.effects[1].headGap > 0.9)
-  assert.ok(head.particles > 0)
+  await atShot(410, 'pipe_crush')
+  const crushed = await advance(1490)
+  assert.ok(crushed.effects[1].lowerScale < 0.2, 'pipe_crush must flatten lower body')
+  assert.equal(crushed.effects[1].upperScale, 1, 'pipe_crush must keep chest-up intact')
+  assert.ok(crushed.particles > 0, 'pipe_crush must spawn dust cloud and impact particles')
   await shot('m2-head')
   await advance(1350)
   await atShot(523, 'electrocute')
@@ -286,8 +292,8 @@ try {
   await advance(1120)
   assert.ok(await p.locator('#chain').isVisible())
   await shot('m2-panic')
-  await atShot(926, 'crush')
-  assert.equal((await state()).chainTick, 926)
+  await atShot(938, 'crush')
+  assert.equal((await state()).chainTick, 938)
   await advance(580)
   await shot('m2-truck')
   await advance(280)
@@ -295,7 +301,7 @@ try {
   assert.ok((await advance(1040)).effects[1].scaleY <= 0.101)
   await shot('m2-crush')
   await advance(960)
-  await atShot(2440, 'bisect')
+  await atShot(2525, 'bisect')
   const chain = await advance(2900)
   assert.equal(chain.rank, 'S')
   assert.equal(chain.casualties, 0)
@@ -318,7 +324,7 @@ try {
   await p.selectOption('#closeup-mode', 'off')
   await click('save')
   await demo(1)
-  const low = await advance(42000)
+  const low = await advance(43500)
   assert.ok(!low.shadows && !low.beams && !low.dust && low.lamps === 0)
   assert.equal(low.shot, 0)
   assert.equal(low.marks, 0)
@@ -329,11 +335,11 @@ try {
   await click('blank')
   await advance(60)
   for (const [index, tick] of [
-    [2, 926],
-    [3, 2152],
+    [2, 945],
+    [3, 2278],
   ]) {
     await demo(index)
-    const result = await advance(42000)
+    const result = await advance(43500)
     assert.equal(result.rank, 'S')
     assert.equal(result.tick, tick)
     assert.equal(result.casualties, 0)

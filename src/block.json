@@ -5,13 +5,13 @@
   "revision": 1,
   "rules": 3,
   "seed": 1,
-  "bounds": { "minX": -16, "maxX": 16, "minZ": -16, "maxZ": 16 },
+  "bounds": { "minX": -16, "maxX": 16, "minZ": -16, "maxZ": 18 },
   "zones": [
-    { "id": "Z_GLASS", "name": "脚手架吊装区", "x": -4, "z": -6, "w": 2.8, "d": 2.8 },
+    { "id": "Z_GLASS", "name": "塔吊吊装区", "x": -4, "z": -6, "w": 2.8, "d": 2.8 },
     { "id": "Z_CORNER", "name": "街角水洼区", "x": 6, "z": 3.5, "w": 3.4, "d": 3.4 },
     { "id": "Z_PAINT", "name": "木工油漆通道", "x": -7.5, "z": 5, "w": 2.6, "d": 2.6 },
     { "id": "Z_SAW", "name": "圆锯木工台", "x": -10.5, "z": 5, "w": 2.4, "d": 2.4 },
-    { "id": "Z_ROAD", "name": "红绿灯斑马线", "x": 1.5, "z": 10.5, "w": 3.4, "d": 3.2 }
+    { "id": "Z_ROAD", "name": "红绿灯斑马线", "x": 1.5, "z": 11.5, "w": 3.4, "d": 6.0 }
   ],
   "blockers": [
     { "id": "WALL_OFFICE", "minX": -14.5, "maxX": -8.5, "minZ": -13.5, "maxZ": -8.5, "maxY": 3.4 },
@@ -52,10 +52,10 @@
     { "id": "N_CARP_S", "pos": [-7.5, 0, 7.5] },
     { "id": "N_WEST_CURB", "pos": [-3.0, 0, 7.5] },
     { "id": "N_CROSS_N", "pos": [1.5, 0, 7.5] },
-    { "id": "N_ROAD", "pos": [1.5, 0, 10.5], "hazardZone": "Z_ROAD" },
-    { "id": "N_CROSS_S", "pos": [1.5, 0, 13.5] },
-    { "id": "N_SAFE_SW", "pos": [-11.0, 0, 13.5] },
-    { "id": "N_SAFE_SE", "pos": [12.0, 0, 13.5] }
+    { "id": "N_ROAD", "pos": [1.5, 0, 11.5], "hazardZone": "Z_ROAD" },
+    { "id": "N_CROSS_S", "pos": [1.5, 0, 15.5] },
+    { "id": "N_SAFE_SW", "pos": [-11.0, 0, 15.5] },
+    { "id": "N_SAFE_SE", "pos": [12.0, 0, 15.5] }
   ],
   "edges": [
     { "from": "N_OFFICE", "to": "N_OFFICE_DOOR" },
@@ -111,24 +111,24 @@
   "devices": [
     {
       "id": "CLAMP",
-      "name": "吊臂卡扣",
+      "name": "捆扎卡扣",
       "zone": "Z_GLASS",
-      "pos": [-4.4, 1.8, -7.8],
+      "pos": [-5.9, 2.2, -8.5],
       "prepare": 18,
       "consumable": true,
       "cooldown": 0,
-      "description": "拧松钢化玻璃吊臂的保险卡扣，使吊臂释放开关就绪。"
+      "description": "拧松塔吊钢管的保险卡扣，使捆扎绳进入可释放状态。"
     },
     {
       "id": "CRANE",
-      "name": "玻璃吊臂",
+      "name": "钢管捆扎绳",
       "zone": "Z_GLASS",
-      "pos": [-2.2, 2.7, -6.0],
+      "pos": [-4.0, 3.6, -6.0],
       "prepare": 24,
       "consumable": true,
       "cooldown": 0,
       "requires": "CLAMP",
-      "description": "松脱悬空巨型钢化玻璃垂直劈落（需先拧松卡扣）。"
+      "description": "点击钢管的捆扎绳释放整捆重型钢管垂直砸落，压碎下方目标（需先松开卡扣）。"
     },
     {
       "id": "HYDRANT",
@@ -176,12 +176,12 @@
       "id": "TRAFFIC",
       "name": "红绿灯控制",
       "zone": "Z_ROAD",
-      "pos": [3.5, 2.3, 8.6],
+      "pos": [3.5, 2.3, 8.2],
       "prepare": 18,
       "consumable": false,
       "cooldown": 240,
-      "duration": 36,
-      "description": "强行切换红绿灯放行失控货车，车身经过斑马线时才会撞到行人。"
+      "duration": 96,
+      "description": "强行切换红绿灯放行加速车流，车辆无视斑马线全速冲过并撞击行人。"
     },
     {
       "id": "BARRICADE",
@@ -195,10 +195,75 @@
     }
   ],
   "links": [
-    { "from": "CLAMP", "to": "CRANE", "label": "解除锁止 → 释放玻璃" },
+    { "from": "CLAMP", "to": "CRANE", "label": "松开卡扣 → 释放钢管捆扎绳" },
     { "from": "HYDRANT", "to": "POWERBOX", "label": "漫延水洼 + 高压电 → 触电区" },
     { "from": "SAW_GUARD", "to": "PAINT", "label": "撤除护罩 + 湿滑油漆 → 滑撞圆锯" },
     { "from": "POWERBOX", "to": "TRAFFIC", "label": "目击焦尸恐慌 → 冲入斑马线" }
+  ],
+  "propSlots": [
+    {
+      "id": "PLAZA_W",
+      "name": "广场西侧道具槽",
+      "pos": [-0.8, 0, -2.4],
+      "lureNode": "N_PLAZA_MID",
+      "dir": [1, 0],
+      "obstacleId": "OBS_PLAZA_W",
+      "candidates": [
+        { "template": "barrel", "weight": 3 },
+        { "template": "oil_drum", "weight": 2 },
+        { "template": "flowerpot", "weight": 2 },
+        { "template": "domino_shelf", "weight": 2 }
+      ]
+    },
+    {
+      "id": "CAFE_W",
+      "name": "咖啡馆外缘道具槽",
+      "pos": [4.2, 0, -5.2],
+      "lureNode": "N_CAFE_PATIO",
+      "dir": [1, 0],
+      "candidates": [
+        { "template": "flowerpot", "weight": 3 },
+        { "template": "cryo_tank", "weight": 3 },
+        { "template": "oil_drum", "weight": 2 }
+      ]
+    },
+    {
+      "id": "CORNER_N",
+      "name": "街角北口道具槽",
+      "pos": [7.8, 0, 0.2],
+      "lureNode": "N_POWER_SLOT",
+      "dir": [0, 1],
+      "candidates": [
+        { "template": "gas_can", "weight": 3 },
+        { "template": "oil_drum", "weight": 3 },
+        { "template": "barrel", "weight": 2 }
+      ]
+    },
+    {
+      "id": "CARP_E",
+      "name": "木工区东口道具槽",
+      "pos": [-4.8, 0, 5.4],
+      "lureNode": "N_PAINT",
+      "dir": [-1, 0],
+      "candidates": [
+        { "template": "cryo_tank", "weight": 3 },
+        { "template": "flowerpot", "weight": 3 },
+        { "template": "barrel", "weight": 2 }
+      ]
+    },
+    {
+      "id": "CURB_W",
+      "name": "南路西缘道具槽",
+      "pos": [-5.2, 0, 8.0],
+      "lureNode": "N_WEST_CURB",
+      "dir": [1, 0],
+      "obstacleId": "OBS_CURB_W",
+      "candidates": [
+        { "template": "domino_shelf", "weight": 3 },
+        { "template": "gas_can", "weight": 2 },
+        { "template": "flowerpot", "weight": 2 }
+      ]
+    }
   ],
   "actors": [
     {

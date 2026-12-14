@@ -148,3 +148,175 @@ for (const name of ['foreman', 'passer'])
   writeFileSync('src/' + name + '.vox', character(name === 'foreman'))
 const sample = new Map([14, 240, 245, 248, 251, 254].map((c, i) => [i, [i, 0, 0, c]]))
 writeFileSync('src/materials.vox', encode([sample], palette))
+
+// Additional 9-part NPC archetypes sharing exact rig.ts joint pivots:
+// office (上班族), delivery (外卖员), police (警察), woman (女人)
+function npcArchetype(kind) {
+  const parts = []
+  let voxels
+  function part() {
+    voxels = new Map()
+    parts.push(voxels)
+  }
+  function box(x, y, z, w, h, d, c) {
+    for (let i = x; i < x + w; i++)
+      for (let j = y; j < y + h; j++)
+        for (let k = z; k < z + d; k++) {
+          voxels.set([i, j, k].join(), [16 + i, 15 - k, j, c])
+        }
+  }
+
+  const pal = {
+    ...palette,
+    15: '2c3545', // charcoal suit
+    16: 'e8edf5', // crisp white shirt
+    17: 'c62d3a', // red tie / coral accent
+    18: 'f4b81a', // delivery yellow
+    19: '27508a', // police uniform blue
+    20: '182844', // police dark navy
+    21: 'e05f78', // woman rose cardigan
+    22: 'f5d5dc', // light pink blouse
+    23: '3b2928', // chestnut hair
+    24: '2b3a4f', // skirt navy
+    25: 'e07b28', // delivery box accent orange
+  }
+
+  // 0: pelvis
+  part()
+  if (kind === 'woman') {
+    box(-5, 10, -3, 10, 3, 6, 24)
+    box(-5, 12, -3, 10, 1, 6, 17) // waist belt
+    box(5, 10, -1, 2, 3, 3, 9) // small purse
+  } else if (kind === 'police') {
+    box(-5, 10, -3, 10, 3, 6, 20)
+    box(-5, 12, -3, 10, 1, 6, 1) // duty belt
+    box(-1, 12, 3, 2, 1, 1, 245) // metallic buckle
+    box(-6, 10, -2, 2, 3, 3, 1) // radio pouch
+    box(4, 10, -1, 2, 2, 2, 246) // cuffs/metal clip
+  } else if (kind === 'office') {
+    box(-5, 10, -3, 10, 3, 6, 15)
+    box(-5, 12, -3, 10, 1, 6, 6)
+    box(-1, 12, 3, 2, 1, 1, 245)
+  } else {
+    // delivery
+    box(-5, 10, -3, 10, 3, 6, 13)
+    box(-5, 12, -3, 10, 1, 6, 1)
+  }
+  box(-1, 10, -1, 2, 3, 2, 254) // spine core
+
+  // 1: torso
+  part()
+  if (kind === 'office') {
+    box(-5, 13, -3, 10, 7, 6, 15) // charcoal blazer
+    box(-2, 14, 3, 4, 6, 1, 16) // white shirt V
+    box(-1, 13, 3, 2, 6, 1, 17) // red necktie
+    box(-4, 20, -2, 8, 1, 4, 16) // shirt collar
+    box(-2, 20, -2, 4, 2, 4, 5) // neck
+    // Messenger briefcase strap & bag
+    box(-6, 11, -3, 2, 5, 5, 6)
+    box(-5, 14, -4, 1, 6, 1, 6)
+  } else if (kind === 'delivery') {
+    box(-5, 13, -3, 10, 7, 6, 18) // bright yellow jacket
+    box(-1, 13, 3, 2, 7, 1, 13) // center zip
+    box(-5, 14, -3, 10, 1, 7, 13) // dark stripe
+    box(-4, 20, -2, 8, 1, 4, 13)
+    box(-2, 20, -2, 4, 2, 4, 5)
+    // Iconic insulated delivery food box on back!
+    box(-5, 13, -10, 10, 9, 7, 18)
+    box(-5, 21, -10, 10, 1, 7, 25)
+    box(-4, 15, -11, 8, 4, 1, 16) // logo plate
+    box(-3, 16, -11, 6, 2, 1, 25)
+  } else if (kind === 'police') {
+    box(-5, 13, -3, 10, 7, 6, 19) // police blue shirt
+    box(-1, 13, 3, 2, 7, 1, 20) // navy tie
+    box(-4, 20, -2, 8, 1, 4, 20) // collar
+    box(-2, 20, -2, 4, 2, 4, 5)
+    box(2, 17, 3, 2, 2, 1, 245) // metallic gold badge!
+    box(-4, 17, 3, 2, 1, 1, 246) // name tag
+    for (const x of [-5, 3]) box(x, 19, -2, 2, 1, 4, 20) // epaulets
+  } else {
+    // woman
+    box(-5, 13, -3, 10, 7, 6, 21) // rose cardigan
+    box(-2, 13, 3, 4, 7, 1, 22) // light blouse center
+    box(-4, 20, -2, 8, 1, 4, 22)
+    box(-2, 20, -2, 4, 2, 4, 4)
+  }
+  box(-2, 13, -1, 4, 7, 2, 251) // internal anatomy core
+  box(-1, 13, -1, 2, 8, 1, 254)
+
+  // 2: head
+  part()
+  box(-5, 22, -4, 10, 8, 9, 4) // face/head
+  box(-4, 21, -3, 8, 1, 7, 5) // chin
+  for (const side of [-1, 1]) {
+    box(side > 0 ? 5 : -6, 24, 0, 1, 2, 2, 5) // ears
+    box(side > 0 ? 2 : -3, 24, 4, 1, 2, 1, 1) // eyes
+    box(side > 0 ? 1 : -4, 26, 4, 3, 1, 1, kind === 'woman' ? 23 : 6) // eyebrows
+  }
+  box(-1, 23, 5, 2, 1, 1, kind === 'woman' ? 17 : 5) // nose/lip tint
+  if (kind === 'office') {
+    // Neat parted hair + glasses
+    box(-5, 27, -5, 10, 4, 10, 1)
+    box(-5, 23, -5, 10, 5, 4, 1)
+    box(-5, 29, 2, 6, 2, 3, 1)
+    for (const side of [-1, 1]) {
+      box(side > 0 ? 1 : -4, 24, 5, 3, 2, 1, 248) // glass lenses
+    }
+    box(-1, 25, 5, 2, 1, 1, 1) // glasses bridge
+  } else if (kind === 'delivery') {
+    // Rounded yellow scooter helmet + translucent visor
+    box(-6, 26, -5, 12, 6, 11, 18)
+    box(-5, 31, -4, 10, 2, 9, 25)
+    box(-5, 24, -5, 10, 4, 3, 18)
+    box(-5, 25, 5, 10, 3, 1, 248) // glass visor!
+    box(-6, 28, 4, 12, 1, 2, 13)
+  } else if (kind === 'police') {
+    // Short hair + peaked police cap with gold emblem
+    box(-5, 23, -5, 10, 5, 4, 6)
+    box(-6, 28, -5, 12, 4, 11, 20)
+    box(-6, 28, 5, 12, 1, 3, 1) // shiny black peak
+    box(-6, 29, -5, 12, 1, 11, 19) // band
+    box(-1, 30, 6, 2, 2, 1, 245) // metallic cap badge!
+  } else {
+    // woman: full chestnut hair + flowing back/side locks + ponytail
+    box(-6, 26, -5, 12, 5, 10, 23)
+    box(-6, 20, -6, 12, 8, 4, 23) // long back hair
+    for (const side of [-1, 1]) box(side > 0 ? 5 : -6, 21, -2, 1, 7, 5, 23) // side locks
+    box(-2, 21, -8, 4, 6, 2, 23) // ponytail
+    box(-2, 26, -7, 4, 1, 2, 17) // red hairband
+  }
+
+  // 3..6: leftArm, leftHand, rightArm, rightHand
+  const sleeveC = kind === 'office' ? 15 : kind === 'delivery' ? 18 : kind === 'police' ? 19 : 21
+  const cuffC = kind === 'office' ? 16 : kind === 'delivery' ? 13 : kind === 'police' ? 20 : 22
+  for (const x of [-8, 5]) {
+    part()
+    box(x, 15, -2, 3, 5, 4, sleeveC)
+    box(x, 15, -2, 3, 1, 4, cuffC)
+    part()
+    box(x, 12, -2, 3, 3, 4, kind === 'office' ? 15 : 4)
+    box(x, 10, -1, 3, 2, 3, 4)
+    box(x, 11, 2, 2, 1, 1, 5)
+  }
+
+  // 7..8: leftLeg, rightLeg
+  const legC = kind === 'office' ? 15 : kind === 'delivery' ? 13 : kind === 'police' ? 20 : 4
+  const shoeC = kind === 'woman' ? 16 : 1
+  for (const x of [-5, 1]) {
+    part()
+    if (kind === 'woman') {
+      box(x, 6, -2, 4, 4, 4, 24) // skirt hem
+      box(x, 2, -2, 4, 4, 4, 4)
+    } else {
+      box(x, 2, -2, 4, 8, 4, legC)
+    }
+    box(x, 0, -2, 4, 2, 6, shoeC)
+    box(x, 0, -2, 4, 1, 6, kind === 'woman' ? 21 : 6)
+  }
+
+  return encode(parts, pal)
+}
+
+for (const kind of ['office', 'delivery', 'police', 'woman']) {
+  writeFileSync('src/' + kind + '.vox', npcArchetype(kind))
+}

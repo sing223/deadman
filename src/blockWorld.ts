@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { animateDeath } from './blockDeath.ts'
 import { buildBlockScene } from './blockModel.ts'
+import { createPrimitiveVisuals, type DynamicPickable } from './primitiveVisuals.ts'
 import { decode } from './voxel.ts'
 import { figure, prototype } from './rig.ts'
 import { preset, type Quality } from './effects.ts'
@@ -12,13 +13,18 @@ import {
   type BlockClock,
   type BlockSimulation,
   type DeathType,
+  type ModelArchetype,
 } from './blockSim.ts'
 import workerUrl from './foreman.vox?inline'
 import walkerUrl from './passer.vox?inline'
+import officeUrl from './office.vox?inline'
+import deliveryUrl from './delivery.vox?inline'
+import policeUrl from './police.vox?inline'
+import womanUrl from './woman.vox?inline'
 
 const clamp = T.MathUtils.clamp
 /**
- * 32m x 32m voxel block decal canvas + InstancedMesh particle burst pool.
+ * 32m x 34m voxel block decal canvas + InstancedMesh particle burst/dust pool.
  * Strictly visual-only (independent LCG PRNG, zero GC per frame).
  */
 function createBlockEffects(scene: T.Scene) {
@@ -30,11 +36,11 @@ function createBlockEffects(scene: T.Scene) {
   map.colorSpace = T.SRGBColorSpace
   map.magFilter = T.NearestFilter
   const decalPlane = new T.Mesh(
-    new T.PlaneGeometry(32, 32),
+    new T.PlaneGeometry(32, 34),
     new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
   )
   decalPlane.rotation.x = -Math.PI / 2
-  decalPlane.position.y = 0.032
+  decalPlane.position.set(0, 0.032, 1.0)
   decalPlane.visible = false
 
   const poolMax = 512
@@ -55,6 +61,7 @@ function createBlockEffects(scene: T.Scene) {
     age: number
     life: number
     color: number
+    dust: boolean
   }
   const particles: Particle[] = []
   const spare: Particle[] = Array.from({ length: poolMax }, () => ({
@@ -68,6 +75,7 @@ function createBlockEffects(scene: T.Scene) {
     age: 0,
     life: 0,
     color: 0,
+    dust: false,
   }))
   function emit(
     x: number,
@@ -79,6 +87,7 @@ function createBlockEffects(scene: T.Scene) {
     size: number,
     life: number,
     color: number,
+    dust = false,
   ) {
     const part = spare.pop() ?? particles.shift()!
     part.x = x
@@ -91,6 +100,7 @@ function createBlockEffects(scene: T.Scene) {
     part.life = life
     part.age = 0
     part.color = color
+    part.dust = dust
     particles.push(part)
   }
   const helper = new T.Object3D()
@@ -103,11 +113,11 @@ function createBlockEffects(scene: T.Scene) {
 
   function stampDecal(wx: number, wz: number, type: DeathType) {
     const cx = ((wx + 16) / 32) * canvas.width
-    const cz = ((wz + 16) / 32) * canvas.height
-    const count = type === 'electrocute' ? 18 : 26
+    const cz = ((wz + 16) / 34) * canvas.height
+    const count = type === 'electrocute' ? 18 : type === 'pipe_crush' ? 32 : 26
     for (let i = 0; i < count; i++) {
       const ang = rand() * Math.PI * 2
-      const r = rand() * (type === 'crush' ? 38 : 30)
+      const r = rand() * (type === 'crush' || type === 'pipe_crush' ? 40 : 30)
       const sz = 4 + rand() * 11
       ctx.fillStyle =
         type === 'electrocute' ? (i % 3 ? '#1c2029cc' : '#4a3019aa') : i % 4 ? '#9d1822cc' : '#630c14dd'
@@ -118,28 +128,68 @@ function createBlockEffects(scene: T.Scene) {
     decalPlane.visible = true
   }
 
+  function dustCloud(wx: number, wz: number, quality: Quality) {
+    if (!quality.particles) return
+    // Concrete impact scuff ring on decal plane
+    const cx = ((wx + 16) / 32) * canvas.width
+    const cz = ((wz + 16) / 34) * canvas.height
+    for (let i = 0; i < 18; i++) {
+      const ang = rand() * Math.PI * 2
+      const r = 10 + rand() * 44
+      const sz = 6 + rand() * 14
+      ctx.fillStyle = i % 2 ? '#a8a09555' : '#857d7244'
+      ctx.fillRect(cx + Math.cos(ang) * r - sz / 2, cz + Math.sin(ang) * r - sz / 2, sz, sz)
+    }
+    map.needsUpdate = true
+    markCount++
+    decalPlane.visible = true
+
+    // Billowing ground-impact dust shockwave ring (stays around pipe perimeter so victim stays clearly readable!)
+    const count = quality.simple ? 22 : 56
+    const tones = [0xd4ccc0, 0xc2b9ac, 0xb2a89a, 0xe2dcd0, 0x9d9588]
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.35
+      const ring = i < count * 0.78
+      const radX = ring ? 0.95 + rand() * 0.55 : 0.35 + rand() * 0.65
+      const radZ = ring ? 0.52 + rand() * 0.38 : 0.25 + rand() * 0.35
+      const spd = ring ? 1.8 + rand() * 2.4 : 0.5 + rand() * 1.1
+      emit(
+        wx + Math.cos(ang) * radX,
+        0.06 + rand() * 0.14,
+        wz + Math.sin(ang) * radZ,
+        Math.cos(ang) * spd,
+        ring ? 0.22 + rand() * 0.55 : 0.55 + rand() * 0.85,
+        Math.sin(ang) * spd,
+        0.075 + rand() * 0.095,
+        0.78 + rand() * 0.58,
+        tones[i % tones.length],
+        true,
+      )
+    }
+  }
+
   function burst(wx: number, wz: number, type: DeathType, quality: Quality) {
     if (!quality.particles) return
     stampDecal(wx, wz, type)
-    const n = quality.simple ? 18 : type === 'crush' ? 126 : 44
+    const n = quality.simple ? 18 : type === 'crush' ? 126 : type === 'pipe_crush' ? 68 : 44
     const colors =
       type === 'electrocute'
         ? [0x7bf3ff, 0xfff3b0, 0x242933, 0xff8c2b]
-        : type === 'bisect'
+        : type === 'bisect' || type === 'pipe_crush'
           ? [0xc91e28, 0xe85d75, 0x8a1019, 0xf2e4cc]
           : [0xb81a24, 0xdc2832, 0x730e15, 0xffd166]
     for (let i = 0; i < n; i++) {
       const ang = rand() * Math.PI * 2
-      const crush = type === 'crush'
-      const spd = crush ? 2 + rand() * 6 : 0.4 + rand() * 2.9
+      const crush = type === 'crush' || type === 'pipe_crush'
+      const spd = crush ? 1.8 + rand() * 5.2 : 0.4 + rand() * 2.9
       emit(
-        wx + (rand() - 0.5) * 0.31,
-        crush ? 0.12 : type === 'bisect' ? 0.68 : 1.06,
-        wz + (rand() - 0.5) * 0.31,
+        wx + (rand() - 0.5) * 0.38,
+        crush ? 0.14 : type === 'bisect' ? 0.68 : 1.06,
+        wz + (rand() - 0.5) * 0.38,
         Math.cos(ang) * spd,
-        crush ? 0.5 + rand() * 2.2 : rand() * 3.1,
+        crush ? 0.45 + rand() * 2.1 : rand() * 3.1,
         Math.sin(ang) * spd,
-        0.027 + rand() * (crush ? 0.108 : 0.053),
+        0.027 + rand() * (crush ? 0.095 : 0.053),
         0.5 + rand() * 0.65,
         crush && i % 5 === 0 ? 0xffecc9 : colors[i % colors.length],
       )
@@ -194,25 +244,44 @@ function createBlockEffects(scene: T.Scene) {
         particles.pop()
         continue
       }
-      const smoke = p.color === 0x28262b || p.color === 0x49434a
-      if (!smoke) p.vy -= 9.8 * dt
+      const smokeP = p.color === 0x28262b || p.color === 0x49434a
+      if (p.dust) {
+        p.vx *= Math.pow(0.18, dt)
+        p.vz *= Math.pow(0.18, dt)
+        p.vy *= Math.pow(0.35, dt)
+      } else if (!smokeP) {
+        p.vy -= 9.8 * dt
+      }
       p.x += p.vx * dt
       p.y = Math.max(0.04, p.y + p.vy * dt)
       p.z += p.vz * dt
-      if (p.y <= 0.045) {
+      if (p.y <= 0.045 && !p.dust) {
         if (p.color === 0xc40822 || p.color === 0x790824) {
           ctx.fillStyle = '#8a1019dd'
-          ctx.fillRect(Math.round((p.x + 16) * 32), Math.round((p.z + 16) * 32), 3, 3)
+          ctx.fillRect(
+            Math.round(((p.x + 16) / 32) * canvas.width),
+            Math.round(((p.z + 16) / 34) * canvas.height),
+            3,
+            3,
+          )
           dirty = true
           p.color = 0x810d19
         }
         p.vx *= 0.82
         p.vz *= 0.82
       }
-      const fade = 1 - p.age / p.life
+      const frac = p.age / p.life
+      const fade = 1 - frac
       helper.position.set(p.x, p.y, p.z)
-      helper.scale.setScalar(p.size * (0.4 + 0.6 * fade))
-      helper.rotation.set(p.age * 5, p.age * 3, i)
+      if (p.dust) {
+        // Dust puffs bloom outward cleanly along the ground then dissipate
+        const swell = (0.7 + 0.65 * Math.sin(Math.min(1, frac * 1.45) * (Math.PI / 2))) * Math.max(0.05, fade)
+        helper.scale.set(p.size * swell * 1.12, p.size * swell * 0.82, p.size * swell * 1.12)
+        helper.rotation.set(p.age * 1.1 + i, p.age * 1.4, i * 0.7)
+      } else {
+        helper.scale.setScalar(p.size * (0.4 + 0.6 * fade))
+        helper.rotation.set(p.age * 5, p.age * 3, i)
+      }
       helper.updateMatrix()
       pool.setMatrixAt(write, helper.matrix)
       pool.setColorAt(write, col.setHex(p.color))
@@ -248,7 +317,16 @@ function createBlockEffects(scene: T.Scene) {
     pool.count = 0
   }
 
-  return { burst, spray, smoke, step, clear, stats: () => ({ marks: markCount, particles: pool.count }) }
+  return {
+    burst,
+    dustCloud,
+    spray,
+    smoke,
+    step,
+    clear,
+    activeCount: () => particles.length,
+    stats: () => ({ marks: markCount, particles: pool.count }),
+  }
 }
 
 function tintPrototype(base: ReturnType<typeof prototype>, hex?: number) {
@@ -417,7 +495,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
   sun.position.set(-24, 18, 15)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 1, far: 70 })
+  Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 74 })
   sun.shadow.normalBias = 0.02
   sun.shadow.bias = -0.0002
   sun.shadow.radius = 2.5
@@ -428,7 +506,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
   const props = buildBlockScene(scene, sim.level)
   // Count fixed scenery and device meshes, including shadow passes. Also
   // budget all eight indicators and the light shafts. Exclude dynamic actors,
-  // movable props (e.g. the glass and truck), signal changes and particles.
+  // movable props (e.g. steel pipes and traffic vehicles), signal changes and particles.
   const staticMeshes = [...props.staticMeshes, air.rays, ...props.pickables.map((p) => p.ring)]
   for (const mesh of staticMeshes) {
     mesh.onBeforeRender = () => {
@@ -439,32 +517,56 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
     }
   }
 
-  // Decode VOX prototypes once and create role-distinct figures for all 13 actors
-  const baseForeman = prototype(decode(workerUrl))
-  const basePasser = prototype(decode(walkerUrl))
-  const roleTint: Record<string, number | undefined> = {
-    foreman: undefined,
-    agent: 0xff8a8a,
-    reporter: 0xffb38a,
-    electrician: 0xffe49c,
-    barista: 0xd4b698,
-    driver: 0x9ec8dc,
-    passer: 0xc2d8eb,
+  // Decode all 6 VOX character prototypes once (targets keep distinct fixed rigs, non-targets use seeded random archetypes)
+  const prototypes: Record<ModelArchetype, ReturnType<typeof prototype>> = {
+    foreman: prototype(decode(workerUrl)),
+    passer: prototype(decode(walkerUrl)),
+    office: prototype(decode(officeUrl)),
+    delivery: prototype(decode(deliveryUrl)),
+    police: prototype(decode(policeUrl)),
+    woman: prototype(decode(womanUrl)),
+  }
+  const targetAccent: Record<string, ReturnType<typeof prototype>> = {
+    agent: tintPrototype(prototypes.office, 0xffd2d2),
+    reporter: tintPrototype(prototypes.passer, 0xffc6a8),
   }
 
-  const people = sim.actorList.map((a) => {
-    const useWorker = a.def.role === 'foreman' || a.def.role === 'electrician' || a.def.role === 'driver'
-    const proto = tintPrototype(useWorker ? baseForeman : basePasser, roleTint[a.def.role])
-    const fig = figure(proto)
-    scene.add(fig.group)
-    return { ...fig, id: a.def.id, target: a.def.target, role: a.def.role }
-  })
+  type PersonView = ReturnType<typeof figure> & {
+    id: string
+    target: boolean
+    role: string
+    modelType: ModelArchetype
+  }
+  let people: PersonView[] = []
+  function buildPeople(s: BlockSimulation) {
+    for (const p of people) scene.remove(p.group)
+    people = s.actorList.map((a) => {
+      const proto =
+        a.def.target && targetAccent[a.def.role] ? targetAccent[a.def.role] : prototypes[a.modelType]
+      const fig = figure(proto)
+      scene.add(fig.group)
+      return { ...fig, id: a.def.id, target: a.def.target, role: a.def.role, modelType: a.modelType }
+    })
+  }
+  buildPeople(sim)
 
   const fx = createBlockEffects(scene)
+  const primVisuals = createPrimitiveVisuals(scene)
+  let dynamicPickables: DynamicPickable[] = primVisuals.rebuild(sim)
+  const allPickables = () => [...props.pickables, ...dynamicPickables]
+  const syncPrimitives = (s: BlockSimulation) => {
+    dynamicPickables = primVisuals.rebuild(s)
+    // Rebuild character figures if seed/archetype assignment changed
+    const changed =
+      people.length !== s.actorList.length ||
+      s.actorList.some((a, i) => people[i]?.id !== a.def.id || people[i]?.modelType !== a.modelType)
+    if (changed) buildPeople(s)
+  }
   const quality = preset()
   const deaths = new Map<string, ReturnType<typeof animateDeath>>()
   let shotTime = 0
   let truckExit = 0
+  let pipesImpacted = false
   let followId: string | null = null
   let savedFocus: { cx: number; cz: number; yaw: number; pitch: number; zoom: number } | null = null
   let shotAzimuth = 0.78
@@ -499,6 +601,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
     deaths.forEach((d) => d.free())
     deaths.clear()
     shotTime = truckExit = 0
+    pipesImpacted = false
     fx.clear()
     inside = false
     hovered = ''
@@ -510,7 +613,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
   function pan(u: number, v: number) {
     followId = null
     cx = clamp(cx + u * Math.cos(yaw) - v * Math.sin(yaw), -15, 15)
-    cz = clamp(cz - u * Math.sin(yaw) - v * Math.cos(yaw), -15, 15)
+    cz = clamp(cz - u * Math.sin(yaw) - v * Math.cos(yaw), -15, 17)
   }
 
   function resize() {
@@ -535,7 +638,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
   function pickDevice() {
     let id = '',
       best = Infinity
-    for (const p of props.pickables) {
+    for (const p of allPickables()) {
       if (!ray.intersectObject(p.hit, false).length) continue
       const d = ray.ray.distanceSqToPoint(p.halo.getWorldPosition(centers))
       if (d < best) {
@@ -544,7 +647,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
       }
     }
     if (id) return id
-    for (const p of props.pickables) {
+    for (const p of allPickables()) {
       if (!p.obj.visible) continue
       const hit = ray.intersectObject(p.obj, true)[0]
       if (hit && hit.distance < best) {
@@ -593,8 +696,12 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
     }
     if (!drag) canvas.style.cursor = hovered ? 'pointer' : 'grab'
     tip.hidden = !hovered
-    for (const p of props.pickables) {
+    for (const p of allPickables()) {
       const { id, ring, halo } = p
+      if (!s.devices.has(id)) {
+        halo.visible = false
+        continue
+      }
       halo.visible = !locked
       const state = deviceState(s, id, draft)
       p.state = state
@@ -613,7 +720,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
           ? 1
           : (boost ? 0.88 : 0.68) + 0.12 * pulse
       ring.scale.setScalar(hot ? 1.1 : 1)
-      ring.morphTargetInfluences![0] = pulse
+      if (ring.morphTargetInfluences) ring.morphTargetInfluences[0] = pulse
       if (!hot) continue
       const d = s.devices.get(id)!.def
       if (tip.dataset.device !== id || tip.dataset.state !== state) {
@@ -630,6 +737,25 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
   }
   const white = new T.Color(0xffffff)
 
+  let clickInterceptor: ((ev: PointerEvent, worldPos: Vec3 | null, pickedId: string) => boolean) | null =
+    null
+  let hoverInterceptor: ((ev: PointerEvent, worldPos: Vec3 | null) => void) | null = null
+  const groundPlane = new T.Plane(new T.Vector3(0, 1, 0), 0)
+  const hitGround = new T.Vector3()
+  function raycastGround(clientX: number, clientY: number): Vec3 | null {
+    pointerRay(clientX, clientY)
+    if (!ray.ray.intersectPlane(groundPlane, hitGround)) return null
+    return [hitGround.x, 0, hitGround.z]
+  }
+  function setClickInterceptor(
+    fn: ((ev: PointerEvent, worldPos: Vec3 | null, pickedId: string) => boolean) | null,
+  ) {
+    clickInterceptor = fn
+  }
+  function setHoverInterceptor(fn: ((ev: PointerEvent, worldPos: Vec3 | null) => void) | null) {
+    hoverInterceptor = fn
+  }
+
   canvas.onpointerdown = (e) => {
     if (e.button > 1 || locked) return
     e.preventDefault()
@@ -641,6 +767,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
       inside = e.pointerType !== 'touch'
       px = e.clientX
       py = e.clientY
+      if (hoverInterceptor) hoverInterceptor(e, raycastGround(e.clientX, e.clientY))
       return
     }
     if (!drag.moved && Math.hypot(e.clientX - drag.ox, e.clientY - drag.oy) < 5) return
@@ -668,7 +795,9 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
       Math.hypot(e.clientX - drag.ox, e.clientY - drag.oy) < 5
     ) {
       inside = false
-      onSelect(pick(e))
+      const picked = pick(e)
+      const handled = clickInterceptor?.(e, raycastGround(e.clientX, e.clientY), picked)
+      if (!handled) onSelect(picked)
     }
     drag = undefined
     canvas.style.cursor = 'grab'
@@ -687,7 +816,15 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
   /** Choose an unobstructed azimuth angle around the accident site against level blockers (SPEC §6.1). */
   function chooseShotAngle(pos: Vec3, blockers: BlockSimulation['level']['blockers'], type: DeathType) {
     const candidates = [
-      type === 'decapitate' ? 3.25 : type === 'bisect' ? 0.16 : type === 'crush' ? 0.58 : 0.31,
+      type === 'decapitate'
+        ? 3.25
+        : type === 'pipe_crush'
+          ? 0.38
+          : type === 'bisect'
+            ? 0.16
+            : type === 'crush'
+              ? 0.58
+              : 0.31,
       0.65,
       1.35,
       -0.55,
@@ -711,16 +848,19 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
       for (const key of Object.keys(r) as (keyof typeof r)[]) r[key] += stat[key]
     return {
       actors: people.filter((p) => p.group.visible).length,
+      vehicleCount: Object.keys(props.vehicles).length,
+      npcModels: Object.fromEntries(people.map((p) => [p.id, p.modelType])),
       ...r,
       effects,
       ...fx.stats(),
       calls: renderer.info.render.calls,
       staticCalls,
-      halos: props.pickables.length,
+      halos: allPickables().length,
       haloPoints: Object.fromEntries(
-        props.pickables.map((p) => [p.id, project(...p.halo.position.toArray())]),
+        allPickables().map((p) => [p.id, project(...p.halo.position.toArray())]),
       ),
-      haloStates: Object.fromEntries(props.pickables.map((p) => [p.id, p.state])),
+      haloStates: Object.fromEntries(allPickables().map((p) => [p.id, p.state])),
+      primitiveCount: dynamicPickables.length,
       beams: air.rays.visible,
       dust: air.motes.visible,
       lamps: air.lamps.filter((l) => l.visible).length,
@@ -794,8 +934,9 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
     const impact = Math.max(0, elapsed - 0.58)
     const shake = quality.shake && !quality.simple && impact > 0 ? Math.exp(-impact * 9) * 0.043 : 0
     const kind = activeShot?.deathType
-    const baseScale = Math.min((w - 32) / 40, Math.max(6, (h - 210) / 29.8)) * zoom
-    const closeHeight = kind === 'electrocute' ? 3.25 : kind === 'crush' ? 4.45 : 4.05
+    const baseScale = Math.min((w - 32) / 40, Math.max(6, (h - 210) / 31.2)) * zoom
+    const closeHeight =
+      kind === 'electrocute' ? 3.25 : kind === 'crush' ? 4.45 : kind === 'pipe_crush' ? 3.85 : 4.05
     const targetCloseScale = activeShot?.multi
       ? Math.min(w / 14, h / 11)
       : Math.min(w / (kind === 'electrocute' ? 3.6 : 5.15), h / closeHeight)
@@ -822,13 +963,21 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
         drift * (kind === 'decapitate' ? 0.75 : kind === 'bisect' ? -0.52 : 0)
       : cx
     const aimZ = activeShot
-      ? activeShot.pos[2] + collapse * 1.04 + (kind === 'bisect' ? drift * 0.85 : 0)
+      ? activeShot.pos[2] +
+        collapse * 1.04 +
+        (kind === 'bisect' ? drift * 0.85 : kind === 'pipe_crush' ? drift * 0.28 : 0)
       : cz
     const desiredYaw = shotAzimuth - progress * 0.36
     const angle = yaw + Math.atan2(Math.sin(desiredYaw - yaw), Math.cos(desiredYaw - yaw)) * k
     const elevation =
       pitch +
-      ((kind === 'crush' ? 0.68 : kind === 'decapitate' ? 0.27 : 0.34) +
+      ((kind === 'crush'
+        ? 0.68
+        : kind === 'pipe_crush'
+          ? 0.54
+          : kind === 'decapitate'
+            ? 0.27
+            : 0.34) +
         progress * 0.24 +
         collapse * 0.36 -
         pitch) *
@@ -838,8 +987,14 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
       trackX + (aimX - trackX) * k + shake * Math.sin(impact * 65),
       0.85 +
         k *
-          ((kind === 'decapitate' ? 0.53 : kind === 'bisect' ? 0.14 : 0) -
-            drift * (kind === 'decapitate' ? 0.46 : 0.35)) +
+          ((kind === 'decapitate'
+            ? 0.53
+            : kind === 'pipe_crush'
+              ? -0.25
+              : kind === 'bisect'
+                ? 0.14
+                : 0) -
+            drift * (kind === 'decapitate' ? 0.46 : kind === 'pipe_crush' ? 0.12 : 0.35)) +
         shake * Math.cos(impact * 80),
       trackZ + (aimZ - trackZ) * k,
     )
@@ -858,22 +1013,53 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
 
     // ---- Animate Interactive Scene Props from Simulation State ----
     const t = Math.max(0, s.last)
-    props.clamp.position.y = s.clampLoosened ? 1.5 : 1.8
+    props.clamp.position.y = s.clampLoosened ? 1.85 : 2.2
     props.clamp.visible = kind !== 'decapitate' || k < 0.5
     props.clamp.rotation.z = s.clampLoosened ? 0.65 : 0
 
     props.barricade.rotation.y = s.publicObstacles.has('BARRICADE') ? 0 : Math.PI / 2
     props.barricade.position.z = s.publicObstacles.has('BARRICADE') ? 3.5 : 2.78
+    const craneDev = s.devices.get('CRANE')!
+    const pipesDropped = craneDev.used
+    if (!pipesDropped) {
+      props.pipeBundle.position.set(-4.0, 3.6 + Math.sin(now * 0.0022) * 0.03, -6.0)
+      props.pipeBundle.rotation.set(0, 0, Math.sin(now * 0.0017) * 0.018)
+      props.bindingRope.visible = true
+      for (const m of props.pipes) {
+        m.position.set(0, m.userData.baseY as number, m.userData.baseZ as number)
+        m.rotation.set(0, 0, 0)
+      }
+    } else {
+      props.bindingRope.visible = false
+      const drop = kind === 'pipe_crush' ? smooth(elapsed, 0.22, 0.56) : 1
+      props.pipeBundle.position.set(-4.0, 3.6 - 3.06 * drop, -6.0)
+      props.pipeBundle.rotation.set(0, 0, 0)
+      if (drop >= 0.88 && !pipesImpacted) {
+        pipesImpacted = true
+        const hasPipeVictim = s.actorList.some((a) => a.death?.type === 'pipe_crush')
+        if (!hasPipeVictim) fx.dustCloud(-4.0, -6.0, quality)
+      }
+      const scatter = clamp((drop - 0.72) / 0.28, 0, 1)
+      // Scatter steel pipes visibly across concrete & pinning lower body on impact
+      const spreadZ = [-0.52, -0.24, 0.08, -0.36, -0.06, -0.68, 0.22]
+      const restY = [-0.38, -0.38, -0.38, -0.15, -0.15, -0.39, -0.39]
+      const yawSpread = [-0.09, 0.04, -0.05, 0.08, -0.06, 0.11, -0.1]
+      props.pipes.forEach((m, i) => {
+        const by = m.userData.baseY as number
+        const bz = m.userData.baseZ as number
+        m.position.set(
+          (i % 2 ? 0.14 : -0.14) * scatter,
+          T.MathUtils.lerp(by, restY[i], scatter),
+          T.MathUtils.lerp(bz, spreadZ[i], scatter),
+        )
+        m.rotation.set(0, yawSpread[i] * scatter, 0)
+      })
+    }
     for (const p of props.pickables) {
       if (p.id === 'CLAMP') p.halo.position.y = props.clamp.position.y
+      if (p.id === 'CRANE') p.halo.position.y = props.pipeBundle.position.y
       if (p.id === 'BARRICADE') p.halo.position.z = props.barricade.position.z
     }
-    const craneDev = s.devices.get('CRANE')!
-    const glassDropped = craneDev.used
-    const drop = glassDropped ? (kind === 'decapitate' ? smooth(elapsed, 0.36, 0.68) : 1) : 0
-    props.glass.position.y = 3.85 - 2.9 * drop
-    props.glass.visible = drop < 1
-    props.glass.rotation.z = drop * 0.08
 
     props.puddle.visible = s.waterActive
     const powerLive = s.powerLiveUntil >= t
@@ -895,24 +1081,52 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
     props.paintSpill.visible = paintWet
     props.paintBucket.rotation.z = s.devices.get('PAINT')!.used ? 1.35 : 0
 
-    const truckActive = t >= s.truckSweepStart && t <= s.truckSweepUntil
-    ;(props.trafficLamp.material as T.MeshBasicMaterial).color.setHex(truckActive ? 0xff4242 : 0x3be07c)
-    // Replay the last approach on the presentation clock so the cab doesn't
-    // obscure the victim during the initial camera move or a frozen final tick.
-    if (activeShot && kind === 'crush') {
-      const approach = activeShot.pos[0] - 2.41 + (elapsed - 0.58) * 6.75
-      truckExit = T.MathUtils.lerp(s.truckX, approach, smooth(elapsed, 0, 0.33))
-      props.truck.position.x = truckExit
-    } else if (s.rank && truckActive) {
-      if (!truckExit) truckExit = s.truckX
-      if (!clock.paused) truckExit = Math.min(16, truckExit + dt * 8)
-      props.truck.position.x = truckExit
+    // Two-lamp red/green traffic signal synced from simulation's trafficLightPhase
+    const redMat = props.trafficRedLamp.material as T.MeshBasicMaterial
+    const greenMat = props.trafficGreenLamp.material as T.MeshBasicMaterial
+    if (s.trafficLightPhase === 'override') {
+      redMat.color.setHex(0xff5228)
+      greenMat.color.setHex(0x5cff9d)
+    } else if (s.trafficLightPhase === 'red') {
+      redMat.color.setHex(0xff3636)
+      greenMat.color.setHex(0x112b1b)
     } else {
-      truckExit = 0
-      props.truck.position.x = s.truckX
+      redMat.color.setHex(0x361313)
+      greenMat.color.setHex(0x3be07c)
+    }
+
+    // Sync all continuous two-way traffic vehicles from simulation state
+    const truckActive = t >= s.truckSweepStart && t <= s.truckSweepUntil
+    let crushVehicleId = ''
+    if (activeShot && kind === 'crush') {
+      let bestDist = Infinity
+      for (const v of s.vehicles) {
+        const d = Math.hypot(v.x - activeShot.pos[0], (v.z - activeShot.pos[2]) * 2.5)
+        if (d < bestDist) {
+          bestDist = d
+          crushVehicleId = v.id
+        }
+      }
+    }
+    for (const v of s.vehicles) {
+      const grp = props.vehicles[v.id]
+      if (!grp) continue
+      grp.position.z = v.z
+      if (activeShot && kind === 'crush' && v.id === crushVehicleId) {
+        const approach = activeShot.pos[0] - v.lane * 2.41 + v.lane * (elapsed - 0.58) * 6.75
+        truckExit = T.MathUtils.lerp(v.x, approach, smooth(elapsed, 0, 0.33))
+        grp.position.x = truckExit
+      } else if (s.rank && truckActive && v.id === 'V_TRUCK') {
+        if (!truckExit) truckExit = v.x
+        if (!clock.paused) truckExit = Math.min(18, truckExit + dt * 8)
+        grp.position.x = truckExit
+      } else {
+        if (v.id === 'V_TRUCK') truckExit = 0
+        grp.position.x = v.x
+      }
     }
     const shotAge =
-      impact * (kind === 'electrocute' ? 1.05 : kind === 'crush' ? 0.8 : 0.32) +
+      impact * (kind === 'electrocute' ? 1.05 : kind === 'crush' ? 0.8 : kind === 'pipe_crush' ? 0.85 : 0.32) +
       Math.max(0, impact - 1.05) * (kind === 'electrocute' ? 1.42 : 0.64)
     const delta = clock.paused ? 0 : shot > 0 ? Math.max(0, shotAge - shotTime) : dt * clock.speed
     shotTime = shotAge
@@ -952,11 +1166,12 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
         }
       }
     }
-    if (delta > 0 && deaths.size) {
+    const fxDelta = clock.paused ? 0 : shot > 0 ? delta : dt * clock.speed
+    if (fxDelta > 0 && (deaths.size > 0 || fx.activeCount() > 0)) {
       // Keep particle ages and substep emissions aligned even at low frame rates.
-      for (let remain = delta; remain > 0; remain -= 1 / 60) {
+      for (let remain = fxDelta; remain > 0; remain -= 1 / 60) {
         const slice = Math.min(remain, 1 / 60)
-        deaths.forEach((d) => d.advance(slice))
+        if (deaths.size > 0) deaths.forEach((d) => d.advance(slice))
         fx.step(slice, quality)
       }
     }
@@ -965,6 +1180,7 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
       renderOverlay(s, vision, overlaySvg, tagRoot)
     }
 
+    primVisuals.sync(s, now)
     updateHalos(s, vision, now, clock.paused ? draft : null, tip)
     staticCalls = 0
     renderer.render(scene, camera)
@@ -1109,6 +1325,13 @@ export function createBlockWorld(sim: BlockSimulation, onSelect: (id: string) =>
     stats,
     quality,
     release,
+    scene,
+    camera,
+    project,
+    raycastGround,
+    setClickInterceptor,
+    setHoverInterceptor,
+    syncPrimitives,
   }
 }
 

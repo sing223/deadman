@@ -28,6 +28,18 @@ import {
   ArrowDown,
   Lock,
   AlertTriangle,
+  Wine,
+  Flame,
+  Car,
+  SprayCan,
+  ShoppingCart,
+  LampCeiling,
+  Pin,
+  Gem,
+  Martini,
+  Waves,
+  Fuel,
+  CirclePower,
 } from 'lucide'
 import {
   BlockClock,
@@ -44,7 +56,11 @@ import {
 import { dailySeed, type RunMode } from './primitives.ts'
 import { attachLevelEditor } from './editor.ts'
 import { createBlockWorld } from './blockWorld.ts'
-import { openings } from './blockPlans.ts'
+import { openings as blockOpenings } from './blockPlans.ts'
+import { openings as manorOpenings } from './manorPlans.ts'
+import { ManorSimulation, createManorLevel } from './manorSim.ts'
+import { createManorWorld } from './manorWorld.ts'
+import type { ViewLayerMode } from './simInterface.ts'
 import { preset } from './effects.ts'
 
 const icons = {
@@ -76,6 +92,18 @@ const icons = {
   ArrowDown,
   Lock,
   AlertTriangle,
+  Wine,
+  Flame,
+  Car,
+  SprayCan,
+  ShoppingCart,
+  LampCeiling,
+  Pin,
+  Gem,
+  Martini,
+  Waves,
+  Fuel,
+  CirclePower,
 }
 
 const deviceIcon: Record<string, string> = {
@@ -87,6 +115,38 @@ const deviceIcon: Record<string, string> = {
   PAINT: 'paint-bucket',
   TRAFFIC: 'traffic-cone',
   BARRICADE: 'construction',
+  CHANDELIER_PIN: 'pin',
+  CHANDELIER_DROP: 'lamp-ceiling',
+  GLASS_SCONCE: 'gem',
+  CART_2F_CLEAN: 'spray-can',
+  CART_W: 'martini',
+  CART_E: 'shopping-cart',
+  MAIN_BREAKER: 'zap',
+  WINE_SPILL: 'wine',
+  FOUNTAIN_VALVE: 'waves',
+  GARDEN_POWER: 'circle-power',
+  GAS_VALVE: 'fuel',
+  GRILL_IGNITE: 'flame',
+  GARDEN_ALARM: 'bell-ring',
+  GATE_OIL: 'droplets',
+  GATE_OVERRIDE: 'car',
+}
+const manorEvents: Record<string, string> = {
+  activated: '机关生效',
+  death: '角色死亡',
+  panic_spread: '恐慌传播',
+  witness: '目击事故',
+  cart_tip: '推车倾倒',
+  crash_block: '车祸封路',
+  sprinkler: '喷淋灭火',
+  rolling_head: '头颅滚动',
+  dry: '清理积水',
+  job: '职业响应',
+  job_done: '完成工作',
+  wet: '形成积水',
+  fire: '起火',
+  cigar: '雪茄引燃',
+  effect: '事故发生',
 }
 const iconForDevice = (id: string, kind?: string) =>
   deviceIcon[id] ??
@@ -125,6 +185,10 @@ const priorityLabel: Record<string, string> = {
 }
 
 const modelLabel: Record<string, string> = {
+  mayor: '市长',
+  tycoon: '企业家',
+  cleaner: '清洁工',
+  waiter: '侍者',
   foreman: '包工头',
   office: '上班族',
   delivery: '外卖员',
@@ -137,24 +201,39 @@ const paint = () => createIcons({ icons })
 const $ = (id: string) => document.getElementById(id)!
 
 export function startBlockMode() {
+  startGameMode('block')
+}
+export function startManorMode() {
+  startGameMode('manor')
+}
+export function startGameMode(mode: 'manor' | 'block') {
+  const isManor = mode === 'manor'
+  const openings = isManor ? manorOpenings : blockOpenings
+  const name = isManor ? '庄园夜宴' : '街角工地与咖啡馆'
   document.body.classList.add('m2')
-  document.title = 'DEADMAN · 街角工地与咖啡馆'
+  document.body.classList.toggle('manor', isManor)
+  document.title = 'DEADMAN · ' + name
   const h1 = document.querySelector('header h1')
-  if (h1) h1.textContent = '街角工地与咖啡馆'
+  if (h1) h1.textContent = name
   const objSpan = document.querySelector('#objective span')
-  if (objSpan) objSpan.textContent = '消灭全部 3 名目标，编排连锁意外并控制附带伤亡'
+  if (objSpan)
+    objSpan.textContent = isManor
+      ? '消灭腐败市长与黑心企业家（2 名目标），利用功能 NPC 与恐慌连锁制造意外'
+      : '消灭全部 3 名目标，编排连锁意外并控制附带伤亡'
 
   const search = new URLSearchParams(location.search)
-  const editorMode = search.has('editor')
-  let activeLevel: BlockLevel = createBlockLevel()
-  let runMode: RunMode =
-    search.get('mode') === 'chaos'
+  const editorMode = !isManor && search.get('editor') === '1'
+  let activeLevel: BlockLevel = isManor ? createManorLevel() : createBlockLevel()
+  let runMode: RunMode = isManor
+    ? 'standard'
+    : search.get('mode') === 'chaos'
       ? 'chaos'
       : search.get('mode') === 'daily'
         ? 'daily'
         : 'standard'
-  let runSeed =
-    runMode === 'daily'
+  let runSeed = isManor
+    ? activeLevel.seed
+    : runMode === 'daily'
       ? dailySeed()
       : search.has('seed') && Number.isSafeInteger(Number(search.get('seed')))
         ? Math.max(1, Number(search.get('seed')))
@@ -163,7 +242,11 @@ export function startBlockMode() {
           : activeLevel.seed
   let playtesting = !editorMode
 
-  let sim = new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
+  const newSimulation = () =>
+    isManor
+      ? new ManorSimulation(activeLevel)
+      : new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
+  let sim = newSimulation()
   let clock = new BlockClock()
   let draft: BlockPlan[] = []
   let changed = false
@@ -211,7 +294,9 @@ export function startBlockMode() {
   tooltip.hidden = true
   tooltip.innerHTML = '<strong></strong><span></span><div></div>'
   overlay.append(tooltip)
-  document.querySelector('canvas')!.setAttribute('aria-label', '街区三维场景，可在行动计划中选择机关')
+  document
+    .querySelector('canvas')!
+    .setAttribute('aria-label', (isManor ? '庄园' : '街区') + '三维场景，可在行动计划中选择机关')
   for (const a of sim.actorList) {
     const btn = document.createElement('button')
     btn.className = 'tag person ' + (a.def.target ? 'target-tag' : a.def.job ? 'job-tag' : 'npc-tag')
@@ -239,7 +324,30 @@ export function startBlockMode() {
   chain.hidden = true
   document.body.append(chain)
 
-  const world = createBlockWorld(sim, (id) => select(id))
+  const world =
+    sim instanceof ManorSimulation ? createManorWorld(sim, select) : createBlockWorld(sim, select)
+  const manor = 'setViewMode' in world ? world : null
+  const modes: ViewLayerMode[] = ['auto', '1f', '2f', 'exterior']
+  const qa = search.get('qa') === '1' ? '&qa=1' : ''
+  const levelSwitcher = `<div class="level-switch">切换关卡
+     <a href="?level=manor${qa}" ${isManor ? 'aria-current="page"' : ''}>庄园夜宴</a>
+     <a href="?level=block${qa}" ${isManor ? '' : 'aria-current="page"'}>街角工地与咖啡馆</a></div>`
+  if (manor) {
+    document.querySelector('nav')!.insertAdjacentHTML('afterbegin', levelSwitcher)
+    $('tools').insertAdjacentHTML(
+      'afterbegin',
+      `<div id="view-switcher" role="group" aria-label="楼层视图">
+      <button data-view="auto">自动 (0) <span id="view-badge"></span></button>
+      <button data-view="exterior">外景 (3)</button>
+      <button data-view="2f">2F (2)</button>
+      <button data-view="1f">1F (1)</button>
+    </div>`,
+    )
+    document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
+      b.onclick = () => manor.setViewMode(b.dataset.view as ViewLayerMode)
+    })
+  }
+  let lastMode: ViewLayerMode | undefined
 
   const titleBar = (name: string) =>
     `<div class="row"><h2>${name}</h2><button class="small" id="close" aria-label="关闭"><i data-lucide="x"></i></button></div>`
@@ -286,11 +394,13 @@ export function startBlockMode() {
       return `${p.trigger.actor} ${inside ? '等待下次进入' : '进入'} ${zName} +${fmtSec(p.delay)}s`
     }
     if (p.trigger.kind === 'event' && kept?.due === undefined) {
-      const evMap: Record<string, string> = {
-        activated: '生效',
-        death: '死亡',
-        fallback: '回退',
-      }
+      const evMap: Record<string, string> = isManor
+        ? manorEvents
+        : {
+            activated: '生效',
+            death: '死亡',
+            fallback: '回退',
+          }
       return `${p.trigger.source} ${evMap[p.trigger.event] ?? p.trigger.event} +${fmtSec(p.delay)}s`
     }
     const due = kept?.due ?? sim.next + p.delay
@@ -426,7 +536,9 @@ export function startBlockMode() {
         titleBar('载入开局草稿') +
           '<p>选择路线后可调整预约。点击「提交并继续」开始。</p>' +
           openings.map((o, i) => btnHtml('demo-' + i, o.title, i === 1)).join('') +
-          '<small>想快速看完四种特写，可依次体验 A 和 C。B 和 C 都需要包工头亲眼看到中介触电后的现场。</small>',
+          (isManor
+            ? '<small>按 2 查看观礼台，按 1 单独查看宴会厅。特写结束后会恢复当前视角。</small>'
+            : '<small>想快速看完四种特写，可依次体验 A 和 C。B 和 C 都需要包工头亲眼看到中介触电后的现场。</small>'),
       )
       openings.forEach((o, i) =>
         on('demo-' + i, () => {
@@ -668,7 +780,12 @@ export function startBlockMode() {
     const kind = existing.trigger.kind
     const enterActor = existing.trigger.kind === 'enter' ? existing.trigger.actor : 'T1'
     const enterZone = existing.trigger.kind === 'enter' ? existing.trigger.zone : dev.zone
-    const evSource = existing.trigger.kind === 'event' ? existing.trigger.source : 'HYDRANT'
+    const evSource =
+      existing.trigger.kind === 'event'
+        ? existing.trigger.source
+        : isManor
+          ? 'FOUNTAIN_VALVE'
+          : 'HYDRANT'
     const evKind = existing.trigger.kind === 'event' ? existing.trigger.event : 'activated'
 
     const actorOpts = sim.actorList
@@ -693,7 +810,7 @@ export function startBlockMode() {
             `<option value="${d.id}" ${d.id === evSource ? 'selected' : ''}>机关 · ${d.name} (${d.id})</option>`,
         ),
       ...sim.actorList
-        .filter((a) => a.def.target)
+        .filter((a) => isManor || a.def.target)
         .map(
           (a) =>
             `<option value="${a.def.id}" ${a.def.id === evSource ? 'selected' : ''}>角色 · ${a.def.id} ${a.def.name}</option>`,
@@ -721,9 +838,19 @@ export function startBlockMode() {
             <label>事件来源<select id="ev-source">${sourceOpts}</select></label>
             <label>事件类型
               <select id="ev-kind">
+                ${
+                  isManor
+                    ? Object.entries(manorEvents)
+                        .map(
+                          ([key, label]) =>
+                            `<option value="${key}" ${key === evKind ? 'selected' : ''}>${label} (${key})</option>`,
+                        )
+                        .join('')
+                    : `
                 <option value="activated" ${evKind === 'activated' ? 'selected' : ''}>机关生效 (activated)</option>
                 <option value="death" ${evKind === 'death' ? 'selected' : ''}>目标死亡 (death)</option>
-                <option value="fallback" ${evKind === 'fallback' ? 'selected' : ''}>失去跟随回退 (fallback)</option>
+                <option value="fallback" ${evKind === 'fallback' ? 'selected' : ''}>失去跟随回退 (fallback)</option>`
+                }
               </select>
             </label>
           </div>
@@ -887,7 +1014,7 @@ export function startBlockMode() {
     activeLevel = structuredClone(nextLevel)
     draft = keepOpening ? structuredClone(sim.opening) : []
     changed = draft.length > 0
-    sim = new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
+    sim = newSimulation()
     const { speed, closeUpMode } = clock
     clock = new BlockClock()
     clock.speed = speed
@@ -896,7 +1023,7 @@ export function startBlockMode() {
     wasShot = shownResult = false
     notice = ''
     world.release()
-    world.syncPrimitives(sim)
+    if (sim instanceof BlockSimulation) world.syncPrimitives(sim)
     world.resetCamera()
     dialog.close()
     hide()
@@ -912,7 +1039,7 @@ export function startBlockMode() {
   function resultPanel() {
     shownResult = true
     const rank = sim.rank
-    if (rank) markLevelCleared()
+    if (rank && !isManor) markLevelCleared()
     const titleText = rank ? `通关 · ${rankTitle(rank)}` : '已无已知机会'
     const summary = rank
       ? rank === 'S'
@@ -928,7 +1055,9 @@ export function startBlockMode() {
         (rank ? `<div class="grade">${rank}</div>` : '') +
         `<p>${summary}</p>` +
         (sim.chainTick !== undefined
-          ? '<p class="note">目击恐慌驱动的二段连锁<br>T2 触电 → T1 逃上斑马线 → 货车命中</p>'
+          ? isManor
+            ? '<p class="note">恐慌连锁 · 目标在逃离途中遇难</p>'
+            : '<p class="note">目击恐慌驱动的二段连锁<br>T2 触电 → T1 逃上斑马线 → 货车命中</p>'
           : '') +
         `<b>目标 ${sim.targetsDead} / ${sim.targetsTotal}　波及 ${sim.casualties} 人</b>` +
         `<small>结束于第 ${sim.last} 步（${fmtSec(Math.max(0, sim.last))} 秒）</small>` +
@@ -968,8 +1097,10 @@ export function startBlockMode() {
       <label><input type="checkbox" id="shadows">动态阴影</label>
       <label><input type="checkbox" id="particles">碎片与地面留痕</label>
       <label><input type="checkbox" id="shake">镜头震动</label>
-      <label><input type="checkbox" id="simple">简化演出</label>
+      <label><input type="checkbox" id="simple">简化演出${isManor ? '（含触电防闪烁平滑模式）' : ''}</label>
       <hr>
+      ${levelSwitcher}
+      <div ${isManor ? 'hidden' : ''}>
       <label>局制与道具种子（${unlocked ? '已解锁随机模式' : '通关标准局后解锁混沌/每日种子'}）
         <select id="run-mode">
           <option value="standard" ${runMode === 'standard' ? 'selected' : ''}>标准局（固定 Seed 1 · 经典解谜）</option>
@@ -988,7 +1119,7 @@ export function startBlockMode() {
           <option value="cafe">M1B 街角咖啡馆（灰盒回归）</option>
           <option value="lab">M1B 13 人压力测试</option>
         </select>
-      </label>` + btnHtml('save', '保存设置', true),
+      </label></div>` + btnHtml('save', '保存设置', true),
     )
     const modeSel = $('closeup-mode') as HTMLSelectElement
     const qualSel = $('quality') as HTMLSelectElement
@@ -1011,6 +1142,10 @@ export function startBlockMode() {
       for (const f of fields) world.quality[f] = ($(f) as HTMLInputElement).checked
       clock.closeUpMode = modeSel.value as CloseUpMode
       if (clock.closeUpMode === 'off') clock.skip()
+      if (isManor) {
+        dialog.close()
+        return
+      }
       if (sceneSel.value === 'editor') {
         location.search = '?editor=1'
         return
@@ -1042,8 +1177,13 @@ export function startBlockMode() {
 
   on('help', () =>
     modal(
-      '操作说明 · M2 街区 Demo',
-      `<p><b>目标</b>：消灭黑心包工头 (T1)、房产中介 (T2)、偷拍记者 (T3)。全部目标死亡即通关；非目标伤亡仅影响评级（零波及+有效连锁为 S 级）。</p>
+      isManor ? '操作说明 · 庄园夜宴' : '操作说明 · M2 街区 Demo',
+      isManor
+        ? `<p>消灭市长和企业家。触发有效连锁并避免波及其他宾客即可获得 S 级。</p>
+      <p>滚轮放大可进入庄园。按 1 查看宴会厅，2 查看回廊，3 查看外景，0 恢复自动切换。</p>
+      <p>暂停时点击光圈编排行动，或在时间轴载入演示方案。空格暂停或继续，Esc 跳过特写。</p>
+      <p>按住 Tab 查看路线，点击目标跟随。左键旋转镜头，中键或 WASD 平移。</p>`
+        : `<p><b>目标</b>：消灭黑心包工头 (T1)、房产中介 (T2)、偷拍记者 (T3)。全部目标死亡即通关；非目标伤亡仅影响评级（零波及+有效连锁为 S 级）。</p>
        <p><b>编排</b>：暂停时点击场景光圈添加定时、进区或事件触发预约。在底部时间轴拖动重排、微调延时、右键单删或清空草稿。</p>
        <p><b>视野与跟随</b>：按住 Tab 或点击视野按钮显示全部 NPC 意向线与暗线关联；点击顶部目标头像锁定镜头跟随。</p>
        <p><b>镜头</b>：左键拖动旋转，滚轮缩放，中键或 WASD 平移，空格暂停/继续，Esc 跳过特写。</p>
@@ -1093,6 +1233,8 @@ export function startBlockMode() {
       tab = true
     }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+    if (manor && !clock.shot && /^Digit[0-3]$/.test(e.code))
+      manor.setViewMode(modes[Number(e.code.slice(-1))])
     if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault()
       if (!e.repeat) $('play').click()
@@ -1135,7 +1277,7 @@ export function startBlockMode() {
 
     if (!shot && !shownResult && (sim.rank || sim.lost)) resultPanel()
 
-    const witness = sim.witnessFlight
+    const witness = sim instanceof BlockSimulation ? sim.witnessFlight : undefined
     const escaping = witness && !sim.dead.has('T1') && sim.actors.get('T1')!.moving
     chain.hidden = shot || !escaping
     if (escaping) {
@@ -1220,12 +1362,23 @@ export function startBlockMode() {
                   : '点击机关立即触发 · 空格暂停编排'),
     )
 
-    world.render(sim, clock, vision || tab, now, svg, tagRoot, draft, tooltip)
+    if (manor && sim instanceof ManorSimulation) {
+      manor.render(sim, clock, vision || tab, now, svg, tagRoot, draft, tooltip)
+      setText('view-badge', manor.getEffectiveView() === 'exterior' ? '外立面' : '内景')
+      if (lastMode !== manor.getViewMode()) {
+        lastMode = manor.getViewMode()
+        document
+          .querySelectorAll<HTMLButtonElement>('[data-view]')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === lastMode)))
+      }
+    } else if (!('setViewMode' in world) && sim instanceof BlockSimulation) {
+      world.render(sim, clock, vision || tab, now, svg, tagRoot, draft, tooltip)
+    }
     requestAnimationFrame(frame)
   }
 
   // Mount embedded ?editor=1 toolchain sharing the exact Three.js renderer & simulator!
-  if (editorMode) {
+  if (editorMode && !('setViewMode' in world)) {
     attachLevelEditor({
       getLevel: () => activeLevel,
       setLevel: (next) => {
@@ -1235,7 +1388,10 @@ export function startBlockMode() {
           world.syncPrimitives(sim)
         }
       },
-      getSim: () => sim,
+      getSim: () => {
+        if (!(sim instanceof BlockSimulation)) throw Error('编辑器仅支持街区')
+        return sim
+      },
       world,
       onEnterPlaytest: (level) => {
         playtesting = true
@@ -1250,11 +1406,21 @@ export function startBlockMode() {
     })
   }
 
-  // Expose read-only QA inspection hook when ?qa=1
-  if (new URLSearchParams(location.search).has('qa')) {
+  if (search.has('qa') && (!isManor || qa)) {
     Object.assign(window, {
-      inspectBlock: () => ({
+      [isManor ? 'inspectManor' : 'inspectBlock']: () => ({
         ...world.stats(),
+        ...(manor && sim instanceof ManorSimulation
+          ? {
+              level: sim.level.level,
+              railingBroken: sim.railingBroken,
+              vision: vision || tab,
+              setZoom: manor.setZoom,
+              setViewMode: manor.setViewMode,
+              speed: clock.speed,
+              shotType: clock.activeShot?.deathType,
+            }
+          : {}),
         seed: sim.seed,
         mode: sim.mode,
         tick: sim.last,

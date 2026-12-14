@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { Figure } from './rig.ts'
-import type { DeathType } from './blockSim.ts'
+import type { DeathType } from './simInterface.ts'
 
 const cube = new T.BoxGeometry()
 const tissue = new T.MeshStandardMaterial({ roughness: 0.31 })
@@ -32,8 +32,16 @@ export function cutFaces(fig: Figure, type: DeathType) {
       blocks(fig.nodes[1], [
         [0, 0.407, 0, 0.33, 0.092, 0.27, 0x780b22],
         [0, 0.459, 0, 0.24, 0.036, 0.21, red],
-        [0, 0.48, -0.028, 0.083, 0.102, 0.083, bone],
-        [0.093, 0.476, 0.053, 0.057, 0.063, 0.057, pink],
+        [0, 0.48, -0.055, 0.083, 0.102, 0.083, bone],
+        [0, 0.5, -0.055, 0.115, 0.027, 0.062, bone],
+        [0, 0.48, 0.054, 0.065, 0.052, 0.064, pink],
+        [0, 0.507, 0.054, 0.04, 0.006, 0.04, 0x400819],
+        ...[-1, 1].flatMap((s): Block[] => [
+          [s * 0.137, 0.451, 0, 0.042, 0.057, 0.197, 0x900922],
+          [0, 0.45, s * 0.115, 0.238, 0.052, 0.031, 0x900922],
+          [s * 0.088, 0.477, 0.037, 0.044, 0.065, 0.044, red],
+          [s * 0.088, 0.511, 0.037, 0.023, 0.006, 0.023, 0x450515],
+        ]),
       ]),
       blocks(fig.nodes[2], [
         [0, -0.015, 0, 0.295, 0.06, 0.25, red],
@@ -62,13 +70,57 @@ export function cutFaces(fig: Figure, type: DeathType) {
             0.12,
             bone,
           ])
+      }
+      list.push(
+        [-0.107, y + dir * 0.118, 0.076, 0.186, 0.091, 0.145, 0x690e21],
+        [-0.058, y + dir * 0.151, 0.081, 0.105, 0.062, 0.119, 0x801631],
+      )
+      for (let i = 0; i < 4; i++) {
+        const z = 0.024 + i * 0.05
         list.push(
-          [side * 0.118, y + dir * 0.103, 0.075, 0.15, 0.112, 0.174, side > 0 ? pink : 0xe12648],
-          [side * 0.067, y + dir * 0.133, 0.162, 0.106, 0.127, 0.084, side > 0 ? red : 0xff8791],
+          [0.087, y + dir * 0.118, z, 0.16, 0.068, 0.044, pink],
+          [i % 2 ? 0.01 : 0.165, y + dir * 0.133, z + 0.016, 0.048, 0.075, 0.061, 0xff93a0],
         )
       }
       meshes.push(blocks(fig.nodes[top ? 1 : 0], list))
     }
+  }
+  if (type === 'explode') {
+    function cap(i: number, y: number, dir: number, w: number, d: number) {
+      meshes.push(
+        blocks(fig.nodes[i], [
+          [0, y, 0, w, 0.061, d, 0x700a20],
+          [0, y + dir * 0.04, 0, w * 0.88, 0.046, d * 0.83, red],
+          [0, y + dir * 0.081, -d * 0.13, 0.063, 0.087, 0.068, bone],
+          [w * 0.26, y + dir * 0.063, d * 0.22, w * 0.26, 0.044, d * 0.24, pink],
+        ]),
+      )
+    }
+    cap(1, 0.416, 1, 0.32, 0.26)
+    cap(1, 0, -1, 0.48, 0.31)
+    cap(0, 0.1, 1, 0.47, 0.3)
+    cap(2, 0, -1, 0.28, 0.25)
+    for (const i of [3, 5]) cap(i, 0.05, 1, 0.15, 0.19)
+    for (const i of [7, 8]) cap(i, 0, 1, 0.19, 0.19)
+  }
+  if (type === 'fall_smash') {
+    const skull: Block[] = [
+      [0, 0.01, -0.035, 0.106, 0.155, 0.1, bone],
+      [0, 0.086, 0, 0.38, 0.119, 0.34, 0x770b25],
+      [-0.052, 0.046, 0.165, 0.234, 0.074, 0.081, bone],
+      [0.122, 0.085, 0.146, 0.082, 0.056, 0.093, bone],
+      [0, 0.159, 0, 0.345, 0.118, 0.278, red],
+    ]
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 4; j++) {
+        const h = 0.086 + ((j + s + 2) % 3) * 0.047
+        skull.push(
+          [s * 0.188, 0.111 + h / 2, j * 0.078 - 0.127, 0.05, h, 0.069, bone],
+          [s * 0.086, 0.2 + h * 0.27, j * 0.074 - 0.115, 0.148, 0.114, 0.072, j % 2 ? pink : 0xe14562],
+        )
+      }
+    }
+    meshes.push(blocks(fig.nodes[2], skull))
   }
   if (type === 'pipe_crush') {
     const chestEdge: Block[] = [
@@ -106,13 +158,17 @@ export function gutLink(scene: T.Scene, index: number) {
   ])
 }
 
-// One continuous X-ray envelope. The char front follows world height until the body drops.
+// Measure the burn front from the starting floor, including on the balcony.
 export function electricLayer(fig: Figure) {
   const original = fig.nodes.map((n) => n.material)
   const skin = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
   const clock = { value: 0 }
+  const strobeSilhouette = { value: 0 }
+  const floor = { value: fig.group.getWorldPosition(new T.Vector3()).y }
   skin.onBeforeCompile = (shader) => {
     shader.uniforms.burnTime = clock
+    shader.uniforms.strobeSilhouette = strobeSilhouette
+    shader.uniforms.burnFloor = floor
     shader.vertexShader =
       'varying float heightM;\n' +
       shader.vertexShader.replace(
@@ -120,15 +176,18 @@ export function electricLayer(fig: Figure) {
         '#include <begin_vertex>\nheightM=(modelMatrix*vec4(position,1.)).y;',
       )
     shader.fragmentShader =
-      'varying float heightM; uniform float burnTime;\n' +
+      'varying float heightM; uniform float burnTime, burnFloor; uniform float strobeSilhouette;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
-      float edge=(burnTime-.55)*2.35 - floor(heightM*22.)/22.;
-      float carbon=smoothstep(-.06,.03,edge);
-      outgoingLight=mix(outgoingLight,vec3(.003,.009,.022),smoothstep(.04,.26,burnTime));
+      float level=floor((heightM-burnFloor)*22.)/22.;
+      float edge=(burnTime-.55)*2.15 - level;
+      float carbon=max(smoothstep(-.06,.03,edge), smoothstep(1.24,1.45,burnTime));
       outgoingLight=mix(outgoingLight,vec3(.006,.004,.006)+diffuseColor.rgb*.017,carbon);
-      outgoingLight+=vec3(1.,.145,.009)*(1.-smoothstep(.016,.115,abs(edge)))*smoothstep(.55,.67,burnTime);
+      float embers=pow(max(0.,sin(level*93.+diffuseColor.r*41.+burnTime*3.)),12.)*carbon;
+      outgoingLight+=vec3(1.,.145,.009)*((1.-smoothstep(.016,.115,abs(edge)))+
+        .45*embers*(1.-smoothstep(1.5,4.5,burnTime)))*smoothstep(.55,.67,burnTime);
+      outgoingLight=mix(outgoingLight,vec3(.003,.009,.022),strobeSilhouette);
       #include <opaque_fragment>`,
       )
   }
@@ -179,11 +238,15 @@ export function electricLayer(fig: Figure) {
     update(time: number, simple: boolean) {
       clock.value = time
       const env = T.MathUtils.smoothstep(time, 0, 0.24) * (1 - T.MathUtils.smoothstep(time, 0.78, 1.28))
-      bright.opacity = env
-      core.opacity = env
-      glow.opacity = env * 0.63
-      for (const mesh of [...bones, ...arcs]) mesh.visible = env > 0
-      if (!env) return
+      const spasm = time >= 0.04 && time < 1.24
+      const strobeOn = Math.floor(time * 24) % 2 === 0
+      strobeSilhouette.value = Number(!simple && spasm && strobeOn)
+      bright.opacity = simple ? env : strobeSilhouette.value
+      core.opacity = simple ? env : spasm ? (strobeOn ? 1 : 0.14) : 0
+      glow.opacity = simple ? env * 0.63 : core.opacity
+      for (const mesh of bones) mesh.visible = bright.opacity > 0
+      for (const mesh of arcs) mesh.visible = core.opacity > 0
+      if (!core.opacity) return
       let k = 0
       for (let j = 0; j < (simple ? 3 : 6); j++) {
         const phi = (j * Math.PI) / 3 + time * 1.9

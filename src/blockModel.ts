@@ -101,7 +101,7 @@ function contactShadows(parent: T.Object3D) {
 
 // A revolved cross section combines a raised inner lip, falloff skirt and travelling outer rim.
 // Only the outer vertices move. All devices share the same vertex and morph buffers.
-function haloGeometry() {
+export function haloGeometry() {
   const profile = [
     // radius, height, opacity, brightness, outward travel
     [0.36, 0, 0, 1, 0],
@@ -177,7 +177,7 @@ function deviceHalos(scene: T.Scene) {
   return { add, pickables }
 }
 
-function makeBatch(parent: T.Object3D, mat: T.Material = matte) {
+export function makeBatch(parent: T.Object3D, mat: T.Material = matte) {
   const items: { matrix: T.Matrix4; color: number }[] = []
   function box(
     x: number,

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const file = 'dist/DeadMan-M2.html'
-const url = process.env.DEMO_URL || pathToFileURL(file).href + '?qa=1'
+const url = process.env.DEMO_URL || pathToFileURL(file).href + '?level=block&qa=1'
 const outDir = process.argv[2] || process.env.QA_DIR || tmpdir()
 
 const browser = await chromium.launch({

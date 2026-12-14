@@ -1273,3 +1273,191 @@ body.m2:after {
 .editor-mode #controls {
   display: none;
 }
+
+/* Manor Gala */
+body.m2.manor {
+  --gold: #ffd28a;
+  --edge: #98afca40;
+  --panel: #111e32f5;
+  --pad: clamp(14px, 1.6vw, 30px);
+  background:
+    radial-gradient(ellipse at 52% 47%, #223554 0%, transparent 67%), linear-gradient(#0a101e, #162238);
+}
+body.manor:after {
+  background: linear-gradient(#080e1b44, transparent 17%, transparent 75%, #060e1c66);
+}
+.manor header,
+.manor #controls,
+.manor #timeline,
+.manor #view-switcher,
+.level-switch {
+  background: #101b2ee8;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.manor h1 {
+  color: var(--gold);
+  letter-spacing: 0.14em;
+}
+.manor #objective {
+  font-size: 12px;
+  color: #c0cee3;
+  max-width: 31vw;
+  text-wrap: balance;
+}
+.manor #target-bar {
+  left: 51%;
+}
+.manor #vision,
+.manor #home,
+.manor nav button {
+  background: #142039;
+}
+.manor #vision.on {
+  background: #463423;
+}
+#view-switcher,
+.level-switch {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.level-switch {
+  padding-left: 10px;
+}
+#view-switcher button,
+.level-switch a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 6px;
+  height: 32px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d1dfef;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+}
+#view-switcher button:hover,
+.level-switch a:hover {
+  background: #ffffff19;
+}
+#view-switcher [aria-pressed='true'],
+.level-switch a[aria-current] {
+  color: var(--gold);
+  background: #ffd28a20;
+}
+#view-badge {
+  font-size: 11px;
+  color: #87e4f6;
+}
+.manor #tools {
+  gap: 6px;
+}
+.manor .t-chip {
+  background: #171f32ed;
+}
+.manor .job-tag {
+  background: #52391bec;
+  color: #ffe2a3;
+  border-color: #dba858;
+}
+.manor .person {
+  font-size: 11px;
+}
+.manor.cinematic .level-switch {
+  display: none;
+}
+@media (max-width: 1460px) {
+  .manor #tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    width: 310px;
+    height: auto;
+  }
+}
+@media (max-width: 1430px) {
+  .manor #target-bar {
+    top: var(--pad);
+    width: max-content;
+  }
+  .manor nav .level-switch {
+    font-size: 0;
+    padding-left: 4px;
+  }
+  .manor nav .level-switch a[aria-current] {
+    display: none;
+  }
+  .manor #objective {
+    display: none;
+  }
+}
+@media (max-width: 1110px) {
+  .manor #target-bar {
+    left: 50%;
+    top: 72px;
+    transform: translateX(-50%);
+    justify-content: center;
+  }
+  .manor #tools {
+    top: auto;
+    bottom: var(--pad);
+    width: auto;
+    flex-wrap: nowrap;
+  }
+  .manor #controls {
+    display: none;
+  }
+  .manor #transport {
+    left: var(--pad);
+    transform: none;
+  }
+}
+@media (max-width: 950px) {
+  .manor #tools {
+    top: 112px;
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+  }
+  .manor #transport {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .manor #target-bar {
+    max-width: 96vw;
+  }
+}
+@media (max-width: 660px) {
+  .manor nav .level-switch {
+    display: none;
+  }
+  .manor #tools {
+    top: 96px;
+    gap: 3px;
+  }
+  .manor #target-bar {
+    top: 62px;
+  }
+  #view-switcher button {
+    font-size: 10px;
+    padding: 0 4px;
+    height: 26px;
+    gap: 3px;
+  }
+  .manor #vision {
+    font-size: 0;
+    gap: 0;
+  }
+  .manor #timeline {
+    bottom: 74px;
+  }
+  .manor .person {
+    font-size: 0;
+  }
+}

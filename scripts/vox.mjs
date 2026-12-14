@@ -151,7 +151,7 @@ writeFileSync('src/materials.vox', encode([sample], palette))
 
 // Additional 9-part NPC archetypes sharing exact rig.ts joint pivots:
 // office (上班族), delivery (外卖员), police (警察), woman (女人)
-function npcArchetype(kind) {
+function voxelParts() {
   const parts = []
   let voxels
   function part() {
@@ -166,6 +166,11 @@ function npcArchetype(kind) {
         }
   }
 
+  return { parts, part, box }
+}
+
+function npcArchetype(kind) {
+  const { parts, part, box } = voxelParts()
   const pal = {
     ...palette,
     15: '2c3545', // charcoal suit
@@ -319,4 +324,123 @@ function npcArchetype(kind) {
 
 for (const kind of ['office', 'delivery', 'police', 'woman']) {
   writeFileSync('src/' + kind + '.vox', npcArchetype(kind))
+}
+
+function galaArchetype(kind) {
+  const { parts, part, box } = voxelParts()
+  const mayor = kind === 'mayor'
+  const tycoon = kind === 'tycoon'
+  const cleaner = kind === 'cleaner'
+  const waiter = kind === 'waiter'
+  const pal = {
+    ...palette,
+    15: '102648', // midnight blue
+    16: 'fffaf0',
+    17: 'ba1333',
+    18: '23232c', // charcoal
+    19: '485062',
+    20: '711834',
+    21: '91b5d1', // slate blue
+    22: '314559',
+    23: '10121a',
+    24: '9597a1',
+    25: '503332',
+  }
+  const suit = mayor ? 15 : tycoon ? 18 : cleaner ? 22 : 23
+  const sleeve = waiter ? 16 : cleaner ? 21 : suit
+  const hair = mayor ? 24 : tycoon ? 23 : cleaner ? 25 : 6
+
+  part()
+  box(-5, 10, -3, 10, 3, 6, suit)
+  box(-5, 12, -3, 10, 1, 6, 23)
+  box(-1, 12, 3, 2, 1, 1, cleaner ? 246 : 245)
+  box(-1, 10, -1, 2, 3, 2, 254)
+
+  part()
+  box(-5, 13, -3, 10, 7, 6, cleaner ? 21 : suit)
+  box(-4, 20, -2, 8, 1, 4, cleaner ? 22 : 16)
+  box(-2, 20, -2, 4, 1, 4, 5)
+  if (cleaner) {
+    for (const x of [-4, 3]) box(x, 17, 3, 1, 3, 1, 22)
+    box(-4, 13, 3, 8, 5, 1, 22)
+    box(-3, 14, 4, 6, 2, 1, 2)
+    box(1, 16, 4, 2, 1, 1, 16)
+    for (const x of [-4, 3]) box(x, 17, 4, 1, 1, 1, 246)
+  } else {
+    for (let i = 0; i < 3; i++) {
+      box(-3 + i, 19 - i, 3, 6 - 2 * i, 1, 1, 16)
+      for (const x of [-4 + i, 3 - i]) box(x, 19 - i, 3, 1, 1, 1, tycoon ? 20 : 2)
+    }
+    for (const y of [13, 15]) box(0, y, 3, 1, 1, 1, 245)
+    if (mayor) {
+      for (let i = 0; i < 7; i++) box(-5 + i, 19 - i, 3, 3, 1, 2, 17)
+      box(2, 18, 3, 2, 1, 1, 16)
+      box(2, 14, 5, 1, 1, 1, 245)
+    } else if (tycoon) {
+      for (const x of [-4, -2, 1, 3]) {
+        box(x, 13, -3, 1, 7, 1, 19)
+        box(x, 13, 2, 1, 7, 1, 19)
+      }
+      box(-2, 13, 3, 4, 4, 1, 20)
+      for (const [x, y] of [
+        [0, 16],
+        [1, 15],
+        [2, 15],
+        [3, 16],
+      ])
+        box(x, y, 3, 1, 1, 2, 245)
+    } else {
+      // Flat red neckband under the detachable bow.
+      box(-2, 19, 3, 4, 1, 1, 17)
+    }
+  }
+  box(-2, 13, -1, 4, 7, 2, 251)
+  box(-1, 13, -1, 2, 8, 1, 254)
+
+  // Hair ends at 31, eyes at 25. Leave the face and crown clear for mounts.
+  part()
+  box(-4, 21, -3, 8, 1, 7, 5)
+  box(-5, 22, -4, 10, 8, 9, 4)
+  box(-5, 23, -5, 10, 6, 4, hair)
+  box(-5, 28, -5, 10, 3, 10, hair)
+  for (const side of [-1, 1]) {
+    box(side > 0 ? 5 : -6, 24, 0, 1, 2, 2, 5)
+    box(side > 0 ? 4 : -5, 25, -1, 1, 3, 4, hair)
+    box(side > 0 ? 2 : -3, 24, 4, 1, 2, 1, 1)
+    box(side > 0 ? 1 : -4, 26, 4, 3, 1, 1, mayor ? 19 : hair)
+  }
+  box(-1, 23, 5, 2, 1, 1, 5)
+  box(-1, 22, 4, 2, 1, 1, 6)
+  if (mayor) box(-3, 29, -5, 6, 2, 10, 19)
+  if (tycoon) for (const x of [-3, 0, 3]) box(x, 30, -5, 1, 1, 9, 19)
+  if (waiter) {
+    box(-5, 27, 3, 6, 2, 2, hair)
+    box(1, 29, 1, 1, 2, 4, 25)
+  }
+  box(-3, 25, -3, 6, 4, 6, 254)
+  box(-2, 26, -2, 4, 2, 4, 251)
+
+  for (const x of [-8, 5]) {
+    part()
+    box(x, 15, -2, 3, 5, 4, sleeve)
+    if (tycoon) box(x + 1, 15, 1, 1, 5, 1, 19)
+    part()
+    box(x, 12, -2, 3, 3, 4, sleeve)
+    box(x, 12, -2, 3, 1, 4, cleaner ? 22 : tycoon && x < 0 ? 245 : 16)
+    if (mayor || tycoon) box(x + 1, 12, 2, 1, 1, 1, 245)
+    box(x, 10, -1, 3, 2, 3, 4)
+    box(x, 11, 2, 2, 1, 1, 5)
+  }
+  for (const x of [-5, 1]) {
+    part()
+    box(x, 2, -2, 4, 8, 4, suit)
+    if (tycoon) box(x + 1, 2, 1, 1, 8, 1, 19)
+    box(x, 0, -2, 4, 2, 6, 23)
+    box(x, 0, -2, 4, 1, 6, 1)
+  }
+  return encode(parts, pal)
+}
+
+for (const kind of ['mayor', 'tycoon', 'cleaner', 'waiter']) {
+  writeFileSync('src/' + kind + '.vox', galaArchetype(kind))
 }

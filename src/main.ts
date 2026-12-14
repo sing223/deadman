@@ -2,7 +2,7 @@ import './style.css'
 import R from '@dimforge/rapier3d-compat'
 import { preset } from './effects.ts'
 import { laboratory } from './lab.ts'
-import { startBlockMode } from './blockUi.ts'
+import { startBlockMode, startManorMode } from './blockUi.ts'
 import {
   createIcons,
   Crosshair,
@@ -388,7 +388,7 @@ function startCafeMode(isLab: boolean) {
     fill(scene.quality)
     quality.onchange = () => fill(preset(!!quality.selectedIndex))
     on('blockLink', () => {
-      location.search = ''
+      location.search = '?level=block'
     })
     on('labLink', () => {
       location.search = '?lab=1'
@@ -566,13 +566,17 @@ function startCafeMode(isLab: boolean) {
 }
 
 const params = new URLSearchParams(location.search)
-const isLab = params.has('lab')
-const isCafe = params.get('level') === 'cafe'
+const isLab = params.get('lab') === '1'
+const level = params.get('level')
+const isBlock =
+  level === 'block' ||
+  (level !== 'manor' && (params.get('editor') === '1' || params.get('mode') === 'chaos'))
 
 R.init()
   .then(() => {
-    if (isLab || isCafe) startCafeMode(isLab)
-    else startBlockMode()
+    if (isLab || level === 'cafe') startCafeMode(isLab)
+    else if (isBlock) startBlockMode()
+    else startManorMode()
   })
   .catch((e) => {
     console.error(e)

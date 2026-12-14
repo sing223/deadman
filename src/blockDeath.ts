@@ -1,8 +1,8 @@
 import * as T from 'three'
 import R from '@dimforge/rapier3d-compat'
-import { rig, type Figure } from './rig.ts'
+import { rig, type AccessoryMount, type Figure } from './rig.ts'
 import { cutFaces, electricLayer, gutLink } from './blockAnatomy.ts'
-import type { DeathType } from './blockSim.ts'
+import type { DeathOptions, DeathType } from './simInterface.ts'
 import type { Quality } from './effects.ts'
 
 const point = (v: number[]) => new T.Vector3().fromArray(v).multiplyScalar(0.05)
@@ -14,6 +14,9 @@ export interface DeathEffects {
   spray(position: T.Vector3, direction: T.Vector3, strong: boolean): void
   smoke(position: T.Vector3): void
   dustCloud?(x: number, z: number, q: Quality): void
+  shatterWood?(pos: T.Vector3, dir: T.Vector3, q: Quality): void
+  skullSmash?(pos: T.Vector3, q: Quality): void
+  explosionBurst?(pos: T.Vector3, q: Quality): void
 }
 
 // All coordinates handed to Rapier are world-space. Each victim has its own local
@@ -24,25 +27,52 @@ export function animateDeath(
   type: DeathType,
   fx: DeathEffects,
   q: Quality,
+  opts?: DeathOptions,
 ) {
   const { nodes, group } = fig
-  const saved = nodes.map((n) => ({ p: n.position.clone(), r: n.quaternion.clone() }))
+  const saved = nodes.map((n) => ({
+    p: n.position.clone(),
+    r: n.quaternion.clone(),
+    s: n.scale.clone(),
+  }))
+  const savedHeadGeo = nodes[2].geometry
+  const groupScale = group.scale.clone()
+  const autoUpdate = group.matrixAutoUpdate
+  const savedMatrix = group.matrix.clone()
   const start = group.position.clone()
   const pose = group.quaternion.clone()
+  const inherited = new T.Vector3(...(opts?.vel ?? []))
+  const impulse = opts?.impulse
+    ? new T.Vector3(...opts.impulse)
+    : type === 'fall_smash'
+      ? new T.Vector3(-4.2, 1.4, 0)
+      : new T.Vector3()
+  const source = opts?.sourcePos ? new T.Vector3(...opts.sourcePos) : start
+  function launchVelocity(fallback: R.Vector, strength = 1) {
+    return opts?.vel || opts?.impulse ? inherited.clone().addScaledVector(impulse, strength) : fallback
+  }
   const flatten = new T.Matrix4()
   const world = new R.World({ x: 0, y: -9.81, z: 0 })
   world.timestep = step
-  world.createCollider(R.ColliderDesc.cuboid(20, 0.2, 20).setTranslation(0, -0.18, 0))
-  if (type === 'bisect')
-    world.createCollider(R.ColliderDesc.cuboid(1.13, 0.29, 0.78).setTranslation(-10.5, 0.29, 3.99))
-  if (type === 'decapitate')
-    world.createCollider(R.ColliderDesc.cuboid(0.175, 1.25, 2.85).setTranslation(-1.5, 1.25, -6.65))
+  if (opts?.colliders?.length) {
+    for (const { x, y, z, hx, hy, hz } of opts.colliders)
+      world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z))
+  } else {
+    world.createCollider(R.ColliderDesc.cuboid(20, 0.2, 20).setTranslation(0, -0.18, 0))
+    if (type === 'bisect')
+      world.createCollider(R.ColliderDesc.cuboid(1.13, 0.29, 0.78).setTranslation(-10.5, 0.29, 3.99))
+    if (type === 'decapitate')
+      world.createCollider(R.ColliderDesc.cuboid(0.175, 1.25, 2.85).setTranslation(-1.5, 1.25, -6.65))
+  }
   const bodies: R.RigidBody[] = []
+  const loose: { acc: AccessoryMount; body: R.RigidBody; scale: T.Vector3 }[] = []
+  let headSmashed = false
   const links: { mesh: T.InstancedMesh; body: R.RigidBody }[] = []
   const joints: R.ImpulseJoint[] = []
   let detach: (() => void) | undefined
   let electric: ReturnType<typeof electricLayer> | undefined
   let detachedTorso = false
+  let freed = false
   let ticks = 0,
     debt = 0,
     broken = false
@@ -53,6 +83,42 @@ export function animateDeath(
     const j = world.createImpulseJoint(R.JointData.spherical(from, to), a, b, true)
     j.setContactsEnabled(false)
     return j
+  }
+
+  function releaseAccessories() {
+    for (const [i, acc] of fig.accessories.entries()) {
+      if (acc.detached) continue
+      acc.mesh.getWorldPosition(p)
+      acc.mesh.getWorldQuaternion(rot)
+      const scale = acc.mesh.scale.clone()
+      scene.attach(acc.mesh)
+      acc.detached = true
+      const angle = i * 2.4 + 0.7
+      const velocity = inherited.clone().add(impulse)
+      velocity.x += 1.8 * Math.cos(angle)
+      velocity.z += 1.8 * Math.sin(angle)
+      velocity.y += 2.9 + 0.7 * Math.sin(angle)
+      const body = world.createRigidBody(
+        R.RigidBodyDesc.dynamic()
+          .setTranslation(p.x, p.y, p.z)
+          .setRotation(rot)
+          .setLinvel(velocity.x, velocity.y, velocity.z)
+          .setAngvel({ x: 7 * Math.cos(angle), y: 5, z: 8 * Math.sin(angle) })
+          .setLinearDamping(0.15)
+          .setAngularDamping(0.35)
+          .setCcdEnabled(true),
+      )
+      // Contact the scenery without pushing on the head or hands at release.
+      world.createCollider(
+        R.ColliderDesc.cuboid(...acc.halfExtent)
+          .setDensity(0.18)
+          .setRestitution(0.45)
+          .setFriction(0.4)
+          .setCollisionGroups(0x00080004),
+        body,
+      )
+      loose.push({ acc, body, scale })
+    }
   }
 
   function bind(i: number) {
@@ -78,20 +144,63 @@ export function animateDeath(
         .setFriction(head ? 0.32 : 0.72),
       body,
     )
-    if (head) {
-      body.setLinvel({ x: 2.45, y: 3.25, z: 0.85 }, true)
+    if (type === 'explode') {
+      // A repeatable fan also separates parts directly above the blast center.
+      const angle = i * 2.4
+      const radial = offset.applyQuaternion(rot).add(p).sub(source)
+      const scatter = new T.Vector3(Math.cos(angle), 0, Math.sin(angle))
+      radial.addScaledVector(
+        scatter,
+        radial.lengthSq() === 0 ? 1 : Math.min(0.29, radial.length() * 0.65),
+      )
+      const v = radial.normalize().multiplyScalar(7 + 2.5 * Math.sin(angle))
+      v.y += 4 + 1.5 * Math.cos(angle)
+      body.setLinvel(v.add(inherited).add(impulse), true)
+      body.setAngvel({ x: 10 * Math.cos(angle), y: 10 * Math.sin(angle), z: i % 2 ? -9 : 9 }, true)
+    } else if (type === 'fall_smash') {
+      // A common angular velocity with v = launch + ω × r keeps the joints together at takeoff.
+      const spin = new T.Vector3(impulse.z, 0, -impulse.x).normalize().multiplyScalar(3.25)
+      const radius = offset.applyQuaternion(rot).add(p).sub(start)
+      radius.y -= 0.78
+      const v = new T.Vector3().crossVectors(spin, radius).add(impulse).add(inherited)
+      body.setLinvel(v, true)
+      body.setAngvel(spin, true)
+    } else if (head) {
+      body.setLinvel(launchVelocity({ x: 2.45, y: 3.25, z: 0.85 }, 1.35), true)
       body.setAngvel({ x: 7, y: 6, z: -10 }, true)
     } else if (type === 'bisect') {
       const upper = i >= 1 && i <= 6
-      body.setLinvel(upper ? { x: -2.25, y: 2.5, z: 1.67 } : { x: 1.28, y: 0.7, z: 0.74 }, true)
+      const v = upper ? { x: -2.25, y: 2.5, z: 1.67 } : { x: 1.28, y: 0.7, z: 0.74 }
+      body.setLinvel(launchVelocity(v, upper ? 1 : 0.55), true)
       body.setAngvel(upper ? { x: 2, y: 0.8, z: 3.6 } : { x: -1, y: 0.5, z: -2.2 }, true)
     } else {
-      body.setLinvel({ x: -0.52, y: 0.12, z: type === 'electrocute' && i <= 6 ? 1.12 : 0.61 }, true)
+      const z = type === 'electrocute' && i <= 6 ? 1.12 : 0.61
+      body.setLinvel(launchVelocity({ x: -0.52, y: 0.12, z }), true)
       body.setAngvel({ x: 2.3, y: 0.4, z: 1.4 }, true)
     }
-    if (parent >= 0 && !head && !(type === 'bisect' && i === 1))
+    if (parent >= 0 && type !== 'explode' && !head && !(type === 'bisect' && i === 1))
       joint(bodies[parent], body, point(pivot).sub(point(rig[parent][2])))
     bodies[i] = body
+  }
+
+  function checkHeadImpact() {
+    const head = bodies[2]
+    // The rigid body origin is the neck pivot. Its center of mass is the center of the skull.
+    const center = head.worldCom()
+    if (center.y > (opts?.floorY ?? 0) + 0.34) return
+    const hp = new T.Vector3().copy(center)
+    headSmashed = true
+    nodes[2].geometry = new T.BufferGeometry()
+    detach = cutFaces(fig, 'fall_smash')
+    // Match the shorter replacement so the stump can settle against the floor.
+    head.collider(0).setHalfExtents({ x: 0.21, y: 0.155, z: 0.19 })
+    head.collider(0).setTranslationWrtParent({ x: 0, y: 0.15, z: 0 })
+    const v = head.linvel()
+    head.setLinvel({ x: v.x * 0.23, y: Math.min(1.1, Math.abs(v.y) * 0.15), z: v.z * 0.23 }, true)
+    head.setAngvel(origin, true)
+    opts?.onHeadImpact?.([hp.x, hp.y, hp.z])
+    if (fx.skullSmash) fx.skullSmash(hp, q)
+    else fx.burst(hp.x, hp.z, 'fall_smash', q)
   }
 
   function chain() {
@@ -141,8 +250,15 @@ export function animateDeath(
   function simulate() {
     const t = ticks * step
     if (ticks === 0) {
-      detach = cutFaces(fig, type)
-      fx.burst(start.x, start.z, type, q)
+      releaseAccessories()
+      if (type === 'fall_smash') {
+        opts?.onRailingBreak?.()
+        fx.shatterWood?.(start.clone().setY(start.y + 0.95), impulse.clone().normalize(), q)
+      } else {
+        detach = cutFaces(fig, type)
+        if (type === 'explode' && fx.explosionBurst) fx.explosionBurst(start.clone(), q)
+        else fx.burst(start.x, start.z, type, q)
+      }
       if (type === 'pipe_crush') {
         fx.dustCloud?.(start.x, start.z, q)
         group.add(nodes[1])
@@ -150,9 +266,9 @@ export function animateDeath(
       }
       if (type === 'electrocute') electric = electricLayer(fig)
       if (type === 'decapitate') bind(2)
-      if (type === 'bisect') {
+      if (type === 'bisect' || type === 'explode' || type === 'fall_smash') {
         nodes.forEach((_, i) => bind(i))
-        chain()
+        if (type === 'bisect') chain()
       }
     }
     if (type === 'pipe_crush') {
@@ -241,7 +357,7 @@ export function animateDeath(
       }
       if (ticks === 61) for (const i of [0, 6]) world.removeImpulseJoint(joints[i], true)
     }
-    if (bodies.length) {
+    if (bodies.length || loose.length) {
       world.step()
       bodies.forEach((body, i) => {
         const n = nodes[i]
@@ -253,6 +369,11 @@ export function animateDeath(
         mesh.position.copy(body.translation())
         mesh.quaternion.copy(body.rotation())
       }
+      for (const { acc, body } of loose) {
+        acc.mesh.position.copy(body.translation())
+        acc.mesh.quaternion.copy(body.rotation())
+      }
+      if (type === 'fall_smash' && ticks > 12 && !headSmashed) checkHeadImpact()
     }
     ticks++
     if (ticks === 540) world.forEachRigidBody((b) => b.sleep())
@@ -260,7 +381,7 @@ export function animateDeath(
 
   return {
     advance(dt: number) {
-      if (ticks >= 540) return
+      if (freed || ticks >= 540) return
       debt += dt
       while (debt >= step && ticks < 540) {
         simulate()
@@ -278,6 +399,8 @@ export function animateDeath(
         age: ticks * step,
         active,
         bodies: world.bodies.len(),
+        accessoryBodies: loose.length,
+        headSmashed,
         colliders: world.colliders.len(),
         joints: world.impulseJoints.len(),
         links: links.length,
@@ -289,8 +412,21 @@ export function animateDeath(
       }
     },
     free() {
+      if (freed) return
+      freed = true
       detach?.()
       electric?.free()
+      if (headSmashed) {
+        nodes[2].geometry.dispose()
+        nodes[2].geometry = savedHeadGeo
+      }
+      for (const { acc, scale } of loose) {
+        nodes[acc.parentPart].add(acc.mesh)
+        acc.mesh.position.copy(acc.localPos)
+        acc.mesh.quaternion.copy(acc.localQuat)
+        acc.mesh.scale.copy(scale)
+        acc.detached = false
+      }
       for (const { mesh } of links) {
         mesh.removeFromParent()
         mesh.dispose()
@@ -298,17 +434,20 @@ export function animateDeath(
       world.free()
       if (detachedTorso) {
         nodes[0].add(nodes[1])
+        nodes[0].children.unshift(nodes[0].children.pop()!)
         detachedTorso = false
       }
-      group.matrixAutoUpdate = true
-      group.scale.setScalar(1)
+      group.matrixAutoUpdate = autoUpdate
+      group.matrix.copy(savedMatrix)
+      group.scale.copy(groupScale)
       group.position.copy(start)
       group.quaternion.copy(pose)
       nodes.forEach((n, i) => {
-        n.scale.setScalar(1)
+        n.scale.copy(saved[i].s)
         n.position.copy(saved[i].p)
         n.quaternion.copy(saved[i].r)
       })
+      group.updateMatrixWorld(true)
     },
   }
 }

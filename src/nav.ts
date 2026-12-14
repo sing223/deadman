@@ -23,6 +23,7 @@ export type SightBlocker = {
   maxX: number
   minZ: number
   maxZ: number
+  minY?: number
   maxY?: number
 }
 
@@ -175,7 +176,7 @@ export function findPath(
 }
 
 /**
- * 2D segment-vs-AABB intersection test (Slab method) for line-of-sight checks.
+ * Clip the same segment interval against each slab, including height on stairs and balconies.
  */
 function segmentIntersectsAABB(
   ax: number,
@@ -183,6 +184,8 @@ function segmentIntersectsAABB(
   bx: number,
   bz: number,
   box: SightBlocker,
+  eyeY: number,
+  dy: number,
 ): boolean {
   const dx = bx - ax
   const dz = bz - az
@@ -213,7 +216,10 @@ function segmentIntersectsAABB(
     if (tmin > tmax) return false
   }
 
-  return tmax >= 0 && tmin <= 1
+  if (dy === 0) return true // Horizontal sightlines already passed the eye-height check.
+  const a = ((box.minY ?? -1) - eyeY) / dy
+  const b = ((box.maxY ?? 100) - eyeY) / dy
+  return Math.max(tmin, Math.min(a, b)) <= Math.min(tmax, Math.max(a, b))
 }
 
 /**
@@ -225,13 +231,17 @@ export function hasLineOfSight(
   blockers: readonly SightBlocker[],
   maxRange = 18,
 ): boolean {
-  const d = dist2(from, to)
+  const dy = to[1] - from[1]
+  const d = dy === 0 ? dist2(from, to) : dist3(from, to)
   if (d > maxRange) return false
-  if (d < 0.25) return true
-  const eyeY = Math.max(from[1], to[1]) + 1.4
+  const eyeY = from[1] + 1.4
   for (const b of blockers) {
-    if (b.maxY !== undefined && b.maxY < eyeY) continue
-    if (segmentIntersectsAABB(from[0], from[2], to[0], to[2], b)) return false
+    if (dy === 0) {
+      if (b.minY === undefined) {
+        if (d < 0.25 || (b.maxY !== undefined && b.maxY < eyeY)) continue
+      } else if (eyeY < b.minY || eyeY > (b.maxY ?? 100)) continue
+    }
+    if (segmentIntersectsAABB(from[0], from[2], to[0], to[2], b, eyeY, dy)) return false
   }
   return true
 }

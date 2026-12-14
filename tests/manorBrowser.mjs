@@ -1,0 +1,346 @@
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+
+const url = pathToFileURL('dist/DeadMan-M2.html').href + '?qa=1'
+const out = process.argv[2] || process.env.QA_DIR || join(tmpdir(), 'DeadMan-Phase3-QA')
+mkdirSync(out, { recursive: true })
+const browser = await chromium.launch({
+  channel: process.env.BROWSER || 'msedge',
+  args: ['--enable-unsafe-swiftshader'],
+})
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+page.setDefaultTimeout(15000)
+const errors = []
+page.on('pageerror', (e) => errors.push(e.stack))
+page.on('console', (m) => {
+  if (['warning', 'error'].includes(m.type())) errors.push(m.text())
+})
+const state = () => page.evaluate(() => window.inspectManor())
+const shot = (name) => page.screenshot({ path: join(out, 'manor-' + name + '.png') })
+const click = (selector) => page.locator(selector).click()
+const layer = (mode) =>
+  page.waitForFunction((mode) => window.inspectManor().effectiveView === mode, mode)
+const view = async (mode) => {
+  await click(`[data-view="${mode}"]`)
+  await page.waitForFunction((m) => window.inspectManor().viewMode === m, mode)
+  if (mode !== 'auto') await layer(mode)
+}
+function budget(s) {
+  assert.ok(
+    s.staticCalls > 0 && s.staticCalls <= 24,
+    `static draws ${s.staticCalls} in ${s.effectiveView}`,
+  )
+}
+try {
+  await page.goto(url)
+  await page.waitForFunction(() => window.inspectManor?.().staticCalls > 0)
+  assert.equal(page.url(), url)
+  assert.equal(await page.title(), 'DEADMAN · 庄园夜宴')
+  assert.equal(await page.locator('header h1').innerText(), '庄园夜宴')
+  assert.equal(await page.locator('vite-error-overlay').count(), 0)
+  const initial = await state()
+  assert.equal(initial.level, 'manor-gala')
+  assert.equal(initial.actors, 18)
+  assert.equal(new Set(Object.values(initial.npcModels)).size, 10)
+  assert.equal(initial.halos, 16)
+  assert.equal(initial.visibleHalos.length, 7)
+  assert.equal(initial.tick, -1)
+  assert.equal(initial.lamps, 4)
+  assert.equal(initial.moonColor, 0xb4ceff)
+  assert.ok(initial.shadows)
+  assert.match(
+    await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundImage),
+    /rgb\(10, 16, 30\)/,
+  )
+  assert.deepEqual(
+    [initial.viewMode, initial.effectiveView, initial.zoom, initial.roofVisible],
+    ['auto', 'exterior', 0.6, true],
+  )
+  budget(initial)
+  await shot('exterior')
+  await page.mouse.click(...initial.haloPoints.CART_2F_CLEAN)
+  assert.equal(await page.locator('#plan-form').count(), 0)
+  await page.mouse.move(700, 400)
+  await page.mouse.wheel(0, -210)
+  await layer('2f')
+  assert.equal((await state()).roofVisible, false)
+  await page.evaluate(() => window.inspectManor().setZoom(1.12))
+  await page.waitForFunction(() => window.inspectManor().haloPoints.GLASS_SCONCE[0] < 610)
+  await page.mouse.move(60, 390)
+  const upstairs = await state()
+  budget(upstairs)
+  assert.equal(upstairs.visibleHalos.length, 16)
+  assert.deepEqual(upstairs.walls, { north: true, south: false, east: false, west: true })
+  await shot('interior-2f')
+  await page.mouse.move(630, 410)
+  await page.mouse.down()
+  await page.mouse.move(670, 410)
+  await page.mouse.up()
+  await page.waitForFunction(() => window.inspectManor().walls.east)
+  const straight = await state()
+  budget(straight)
+  assert.deepEqual(straight.walls, { north: true, south: false, east: true, west: true })
+  await page.mouse.down()
+  await page.mouse.move(630, 410)
+  await page.mouse.up()
+  await page.waitForFunction(() => !window.inspectManor().walls.east)
+  await page.mouse.move(50, 350)
+  await view('1f')
+  const downstairs = await state()
+  budget(downstairs)
+  assert.equal(downstairs.floor2Visible, false)
+  assert.equal(downstairs.visibleHalos.length, 12)
+  await shot('interior-1f')
+  await page.mouse.click(...downstairs.haloPoints.SAW_GUARD)
+  assert.equal(await page.locator('#panel h2').innerText(), '冰雕锯护罩')
+  assert.equal(await page.locator('#ev-kind option[value="cart_tip"]').count(), 1)
+  await page.locator('#delay').focus()
+  await page.keyboard.press('2')
+  assert.equal((await state()).viewMode, '1f')
+  await click('#close')
+  await view('2f')
+  assert.ok((await state()).floor2Visible)
+  await view('exterior')
+  assert.ok((await state()).roofVisible)
+  await view('auto')
+  await layer('2f')
+  await page.keyboard.press('3')
+  await layer('exterior')
+  await page.keyboard.press('0')
+  await layer('2f')
+  await click('#vision')
+  await page.waitForSelector('#m2-links path', { state: 'detached' })
+  await page.keyboard.down('Tab')
+  await page.waitForSelector('#m2-links path')
+  await page.keyboard.up('Tab')
+  await page.waitForSelector('#m2-links path', { state: 'detached' })
+  await click('#vision')
+  for (const id of ['T1', 'T2']) {
+    const selector = `[data-follow="${id}"]`
+    await click(selector)
+    assert.equal((await state()).follow, id)
+    await click(selector)
+    assert.equal((await state()).follow, null)
+  }
+  await click('#home')
+  await page.evaluate(() => window.inspectManor().setZoom(0.8))
+  await layer('2f')
+  for (const [id, pt] of Object.entries((await state()).haloPoints)) {
+    await page.mouse.move(...pt)
+    await page.waitForSelector(`#device-tip[data-device="${id}"]:visible`)
+  }
+  await click('#home')
+  await click('#plans')
+  assert.equal(await page.locator('[data-quick-dev] svg').count(), 16)
+  for (const id of ['CART_W', 'GAS_VALVE']) {
+    await click(`[data-quick-dev="${id}"]`)
+    await click('#plan-form button[type=submit]')
+  }
+  await click('#close')
+  const chips = page.locator('#timeline [data-idx]')
+  await chips.first().dragTo(chips.last())
+  assert.match(await chips.first().textContent(), /露台燃气阀/)
+  await click('[data-move="0:1"]')
+  assert.match(await chips.first().textContent(), /香槟推车/)
+  await chips.first().click({ button: 'right' })
+  assert.equal(await chips.count(), 1)
+  await click('#tl-clear')
+  assert.equal(await chips.count(), 0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await shot('mobile')
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Only advance wall time between rendered frames. All orders, clock steps,
+  // Rapier effects and camera transitions still go through the production UI.
+  await page.clock.install({ time: new Date('2026-12-14T00:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-12-14T00:00:04Z'))
+  await page.reload()
+  await page.waitForFunction(() => window.inspectManor, undefined, { polling: 50 })
+  const press = (id) => page.locator('#' + id).dispatchEvent('click')
+  const advance = async (ms) => {
+    await page.clock.fastForward(ms)
+    const s = await state()
+    budget(s)
+    return s
+  }
+  await advance(50)
+  await press('speeds button:nth-child(3)')
+  const routes = [
+    [
+      'A',
+      [
+        [2050, 'fall_smash'],
+        [2381, 'electrocute'],
+      ],
+      ['cart_tip', 'sprinkler', 'panic_spread'],
+    ],
+    [
+      'B',
+      [
+        [722, 'decapitate'],
+        [1070, 'electrocute'],
+      ],
+      ['rolling_head', 'cart_tip'],
+    ],
+    ['C', [[3844, 'explode']], ['crash_block', 'reroute', 'cigar']],
+    [
+      'D',
+      [
+        [480, 'electrocute'],
+        [963, 'bisect'],
+      ],
+      ['wet', 'slip'],
+    ],
+    ['E', [[1306, 'crush']], ['activated']],
+  ]
+  let memory
+  for (let pass = 0; pass < 2; pass++)
+    for (const [i, [letter, shots, required]] of routes.entries()) {
+      if (letter === 'B') {
+        await page.evaluate(() => {
+          const game = window.inspectManor()
+          game.setZoom(0.87)
+          game.setViewMode('2f')
+        })
+        await advance(50)
+      }
+      await press('tl-demo')
+      await press('demo-' + i)
+      assert.equal(await chips.count(), [2, 2, 3, 4, 3][i])
+      const before = await state()
+      await press('tl-commit')
+      for (const [tick, type] of shots) {
+        const start = await state()
+        assert.equal(start.speed, 2)
+        const s = await advance(Math.ceil(((tick - start.tick) * 1000) / 120))
+        assert.equal(s.shotType, type)
+        assert.equal(s.tick, tick)
+        if (type === 'fall_smash') {
+          const launch = await advance(550)
+          assert.ok(launch.floor2Visible && launch.railingBroken && !launch.roofVisible)
+          await advance(780)
+          await shot('routeA-plunge')
+          const smashed = await advance(730)
+          assert.ok(smashed.focus[1] < launch.focus[1] - 3)
+          assert.ok(smashed.headSmashedCount >= 1 && smashed.marks > 0 && smashed.accessoryBodies > 0)
+          await shot('routeA-fallsmash')
+        } else if (type === 'decapitate') {
+          const close = await advance(1110)
+          assert.equal(close.effectiveView, '1f')
+          assert.ok(close.particles > 0)
+          await shot('routeB-decap')
+        } else if (type === 'explode') {
+          const blast = await advance(978)
+          assert.ok(blast.marks > 0 && blast.particles >= 220)
+          await shot('routeC-explode')
+        } else if (type === 'electrocute' && letter === 'D') {
+          await advance(1050)
+          await shot('routeD-xray')
+        } else if (type === 'crush') {
+          const impact = await advance(794)
+          assert.ok(Math.abs(impact.chandelierY - 0.72) < 0.01)
+          await shot('routeE-chandelier')
+        } else await advance(1110)
+        if (letter === 'B' && type === 'decapitate') {
+          await page.keyboard.press('Escape')
+          await advance(25)
+        } else await advance(Math.ceil((await state()).shot * 1000) + 2)
+        const restored = await state()
+        assert.equal(restored.shot, 0)
+        assert.equal(restored.viewMode, before.viewMode)
+        assert.equal(restored.zoom, before.zoom)
+        assert.equal(restored.effectiveView, before.effectiveView)
+        assert.deepEqual(restored.focus, before.focus)
+      }
+      const result = await state()
+      assert.equal(await page.locator('#panel .grade').innerText(), 'S')
+      assert.deepEqual(
+        [result.rank, result.casualties, result.targetsDead, result.lost],
+        ['S', 0, 2, false],
+      )
+      assert.deepEqual(
+        result.events.filter((e) => e.kind === 'death').map((e) => e.deathType),
+        shots.length === 2 ? shots.map((x) => x[1]) : [shots[0][1], shots[0][1]],
+      )
+      for (const kind of required)
+        assert.ok(
+          result.events.some((e) => e.kind === kind),
+          kind,
+        )
+      if (letter === 'A') {
+        assert.ok(result.railingBroken && result.headSmashedCount >= 1 && result.accessoryBodies > 0)
+        await shot('routeA-result')
+      }
+      if (letter === 'E')
+        assert.ok(
+          result.events.some(
+            (e) => e.kind === 'effect' && e.source === 'CHANDELIER_DROP' && e.affected.length === 2,
+          ),
+        )
+      if (letter === 'E') assert.ok(Math.abs(result.chandelierY - 0.72) < 0.01)
+      console.log(
+        letter,
+        'S',
+        result.tick,
+        'casualties',
+        result.casualties,
+        'accessories',
+        result.accessoryBodies,
+      )
+      await press('blank')
+      const clean = await advance(50)
+      assert.deepEqual([clean.tick, clean.railingBroken, clean.headSmashedCount], [-1, false, 0])
+      assert.deepEqual(
+        [
+          clean.bodies,
+          clean.joints,
+          clean.colliders,
+          clean.accessoryBodies,
+          clean.marks,
+          clean.particles,
+        ],
+        [0, 0, 0, 0, 0, 0],
+      )
+      assert.equal(clean.effects.length, 0)
+      assert.equal(clean.halos, 16)
+      // First visits upload previously hidden meshes (e.g. the crash hazards).
+      // Repeat every route after all five have exercised their distinct effects.
+      console.log('reset', clean.geometries, clean.textures)
+      if (pass || i === routes.length - 1) {
+        memory ??= [clean.geometries, clean.textures]
+        assert.deepEqual([clean.geometries, clean.textures], memory)
+      }
+    }
+  await press('settings')
+  assert.match(await page.locator('label:has(#simple)').innerText(), /触电防闪烁平滑模式/)
+  await press('simple')
+  await press('save')
+  assert.equal((await advance(50)).lamps, 1)
+  await click('nav a[href*="level=block"]')
+  await page.waitForFunction(() => window.inspectBlock, undefined, { polling: 50 })
+  assert.equal(new URL(page.url()).searchParams.get('level'), 'block')
+  assert.equal(await page.title(), 'DEADMAN · 街角工地与咖啡馆')
+  assert.equal(await page.evaluate(() => window.inspectBlock().actors), 13)
+  assert.deepEqual(errors, [])
+  console.log(
+    'PASS Manor Gala',
+    browser.version(),
+    'staticCalls',
+    initial.staticCalls,
+    upstairs.staticCalls,
+    downstairs.staticCalls,
+    'straight',
+    straight.staticCalls,
+    'resources',
+    memory,
+    'screenshots',
+    out,
+  )
+} finally {
+  if (errors.length) console.error(errors)
+  await browser.close()
+}

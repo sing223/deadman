@@ -1,262 +1,66 @@
 import blockData from './block.json' with { type: 'json' }
-import {
-  buildNavGraph,
-  dist2,
-  dist3,
-  findPath,
-  hasLineOfSight,
-  nearestNode,
-  type NavEdge,
-  type NavGraph,
-  type NavNode,
-  type SightBlocker,
-  type Vec3,
-} from './nav.ts'
+import { dist2, hasLineOfSight, nearestNode, type Vec3 } from './nav.ts'
 import {
   mulberry32,
   resolvePropSlots,
   type PrimitivePropDef,
-  type PropSlotDef,
-  type RegressionBaseline,
-  type RunMode,
   type SurfaceTag,
+  type RegressionBaseline,
 } from './primitives.ts'
-
-export const HZ = 60
-export const fmtSec = (ticks: number) => (ticks / HZ).toFixed(ticks % 6 ? 2 : 1)
-
-export type CoreDeviceId =
-  | 'CLAMP'
-  | 'CRANE'
-  | 'HYDRANT'
-  | 'POWERBOX'
-  | 'SAW_GUARD'
-  | 'PAINT'
-  | 'TRAFFIC'
-  | 'BARRICADE'
-
-export type DeviceId = CoreDeviceId | (string & {})
-
-export type DeathType = 'decapitate' | 'pipe_crush' | 'electrocute' | 'bisect' | 'crush'
-
-export type ModelArchetype = 'foreman' | 'passer' | 'office' | 'delivery' | 'police' | 'woman'
-
-export type TrafficLightPhase = 'green' | 'red' | 'override'
-
-export type VehicleState = {
-  id: string
-  kind: 'truck' | 'sedan' | 'van'
-  lane: 1 | -1
-  x: number
-  prevX: number
-  z: number
-  speed: number
-  maxSpeed: number
-  length: number
-  color: number
-  stopped: boolean
-}
-
-export type ZoneDef = { id: string; name: string; x: number; z: number; w: number; d: number }
-export type DeviceDef = {
-  id: DeviceId
-  name: string
-  zone: string
-  pos: Vec3
-  prepare: number
-  consumable: boolean
-  cooldown: number
-  duration?: number
-  requires?: DeviceId
-  description: string
-  primitive?: PrimitivePropDef
-}
-export type LinkDef = { from: DeviceId; to: DeviceId; label: string }
-export type ScheduleStop = {
-  node: string
-  dwell: number
-  slot?: string
-  follow?: string
-  label: string
-}
-export type ActorDef = {
-  id: string
-  name: string
-  role: string
-  target: boolean
-  job?: 'electrician' | 'barista' | 'driver'
-  speed: number
-  startNode: string
-  safeNode: string
-  fallbackNode: string
-  schedule: ScheduleStop[]
-}
-export type BlockLevel = {
-  format: number
-  level: string
-  name: string
-  revision: number
-  rules: number
-  seed: number
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
-  zones: ZoneDef[]
-  blockers: SightBlocker[]
-  nodes: NavNode[]
-  edges: NavEdge[]
-  devices: DeviceDef[]
-  links: LinkDef[]
-  actors: ActorDef[]
-  primitives?: PrimitivePropDef[]
-  propSlots?: PropSlotDef[]
-  baselines?: RegressionBaseline[]
-}
-
-export function validateBlockLevel(level: BlockLevel): BlockLevel {
-  const err = (field: string) => {
-    throw Error(`${level.level || 'unknown'} 配置错误 / ${field}`)
-  }
-  const nonNegInt = (n: number) => Number.isSafeInteger(n) && n >= 0
-  if (level.format !== 2 || !nonNegInt(level.revision) || level.revision < 1 || !nonNegInt(level.seed))
-    err('version/seed')
-  if (!level.actors.some((a) => a.target)) err('actors.target')
-
-  const nodeIds = new Set<string>()
-  for (const n of level.nodes) {
-    if (!n.id || nodeIds.has(n.id) || n.pos.length !== 3 || !n.pos.every(Number.isFinite))
-      err('nodes.' + n.id)
-    nodeIds.add(n.id)
-  }
-  for (const e of level.edges) {
-    if (!nodeIds.has(e.from) || !nodeIds.has(e.to)) err(`edges.${e.from}->${e.to}`)
-  }
-
-  const zoneIds = new Set<string>()
-  for (const z of level.zones) {
-    if (!z.id || zoneIds.has(z.id) || !(z.w > 0) || !(z.d > 0)) err('zones.' + z.id)
-    zoneIds.add(z.id)
-  }
-
-  const devIds = new Set<string>()
-  for (const d of level.devices) {
-    if (!d.id || devIds.has(d.id)) err('devices.' + d.id)
-    if (!zoneIds.has(d.zone) || !nonNegInt(d.prepare) || !nonNegInt(d.cooldown))
-      err(`devices.${d.id}.params`)
-    devIds.add(d.id)
-  }
-  for (const d of level.devices) {
-    if (d.requires && !devIds.has(d.requires)) err(`devices.${d.id}.requires`)
-  }
-  for (const l of level.links) {
-    if (!devIds.has(l.from) || !devIds.has(l.to)) err(`links.${l.from}->${l.to}`)
-  }
-
-  const actorIds = new Set<string>()
-  for (const a of level.actors) {
-    if (!a.id || actorIds.has(a.id)) err('actors.' + a.id)
-    actorIds.add(a.id)
-  }
-  for (const a of level.actors) {
-    if (
-      !(a.speed > 0) ||
-      !nodeIds.has(a.startNode) ||
-      !nodeIds.has(a.safeNode) ||
-      !nodeIds.has(a.fallbackNode) ||
-      !a.schedule.length
-    ) {
-      err(`actors.${a.id}.nodes`)
-    }
-    for (const s of a.schedule) {
-      if (!nodeIds.has(s.node) || !nonNegInt(s.dwell)) err(`actors.${a.id}.schedule.${s.node}`)
-      if (s.follow && !actorIds.has(s.follow)) err(`actors.${a.id}.follow.${s.follow}`)
-    }
-  }
-  return level
-}
+import {
+  SimulationCore,
+  HZ,
+  deathLabel,
+  rankTitle,
+  validateLevel as validateBlockLevel,
+} from './simCore.ts'
+import type {
+  DeathType,
+  ModelArchetype,
+  DeviceDef,
+  DeviceId,
+  GameDeviceRuntime as DeviceRuntime,
+  GameLevel as BlockLevel,
+  GameActorState,
+  GameVehicleState as VehicleState,
+  RunOptions,
+} from './simInterface.ts'
+export {
+  HZ,
+  BlockClock,
+  fmtSec,
+  deathLabel,
+  rankTitle,
+  type CloseUpMode,
+  validateLevel as validateBlockLevel,
+} from './simCore.ts'
+export type {
+  DeathType,
+  CoreDeviceId,
+  DeviceId,
+  ModelArchetype,
+  TrafficLightPhase,
+  DeviceDef,
+  LinkDef,
+  ScheduleStop,
+  ActorDef,
+  TriggerSpec,
+  OrderStatus,
+  Priority,
+  RunOptions,
+  GameVehicleState as VehicleState,
+  GameZoneDef as ZoneDef,
+  GameLevel as BlockLevel,
+  GameOrder as BlockOrder,
+  GamePlan as BlockPlan,
+  GameEvent as SimEvent,
+  GameDeviceRuntime as DeviceRuntime,
+  GameCameraRequest as CameraRequest,
+} from './simInterface.ts'
+export type ActorState = GameActorState<ModelArchetype>
 
 export function createBlockLevel(): BlockLevel {
   return structuredClone(validateBlockLevel(blockData as unknown as BlockLevel))
-}
-
-export type TriggerSpec =
-  | { kind: 'timed' }
-  | { kind: 'enter'; actor: string; zone: string }
-  | { kind: 'event'; source: string; event: string }
-
-export type BlockPlan = {
-  device: DeviceId
-  delay: number
-  trigger: TriggerSpec
-  keep?: number
-}
-
-export type OrderStatus = 'waiting' | 'scheduled' | 'started' | 'completed' | 'cancelled' | 'rejected'
-
-export type BlockOrder = BlockPlan & {
-  id: number
-  due?: number
-  cause?: number
-  status: OrderStatus
-  reason?: string
-  startedTick?: number
-  effectTick?: number
-}
-
-export type SimEvent = {
-  id: number
-  tick: number
-  kind: string
-  source: string
-  zone?: string
-  affected: string[]
-  parents: number[]
-  message: string
-  accident?: number
-  deathType?: DeathType
-}
-
-export type Priority = 'P0' | 'P1' | 'P2' | 'P3' | 'P4'
-
-export type ActorState = {
-  def: ActorDef
-  modelType: ModelArchetype
-  pos: Vec3
-  yaw: number
-  moving: boolean
-  priority: Priority
-  scheduleIndex: number
-  dwellLeft: number
-  path: string[]
-  pathCursor: number
-  heldSlot: string | null
-  knownHazards: Set<string>
-  investigatedClues: Set<number>
-  /** Active slip state (L3 paint -> saw) */
-  slip?: { progress: number; duration: number; from: Vec3; to: Vec3; causeEventId: number }
-  /** Active panic state (L4 witness -> flee) */
-  panic?: { calmLeft: number; causeEventId: number }
-  /** Active job state (P2 electrician repair) */
-  job?: { slot: string; node: string; dwellLeft: number; arrived: boolean; causeEventId: number }
-  /** Active investigation state (P3) */
-  investigate?: { node: string; dwellLeft: number; arrived: boolean; clueId: number }
-  /** Follow repath timer */
-  followTimer: number
-  /** Human-readable intent & reroute reason for HUD / Reaper Vision */
-  intentLabel: string
-  rerouteReason: string
-  /** Death details */
-  death?: { tick: number; type: DeathType; accident: number; parents: number[]; pos: Vec3 }
-}
-
-export type DeviceRuntime = {
-  def: DeviceDef
-  used: boolean
-  preparingUntil?: number
-  prepareStartEventId?: number
-  prepareOrderId?: number
-  cooldownUntil: number
-  activeUntil: number
-  lastActivatedEventId?: number
-  toggled: boolean
 }
 
 export type WitnessIncident = {
@@ -276,16 +80,6 @@ export type ClueIncident = {
   pos: Vec3
   expiresAt: number
   eventId: number
-}
-
-export type CameraRequest = {
-  tick: number
-  victims: string[]
-  pos: Vec3
-  deathType: DeathType
-  multi: boolean
-  accident: number
-  label: string
 }
 
 export type RollingRuntime = {
@@ -338,39 +132,14 @@ export type NoiseWave = {
   expiresAt: number
 }
 
-export type RunOptions = {
-  seed?: number
-  mode?: RunMode
-}
-
-export class BlockSimulation {
-  readonly level: BlockLevel
-  readonly seed: number
-  readonly mode: RunMode
-  readonly graph: NavGraph
-  readonly zones = new Map<string, ZoneDef>()
-  readonly actors = new Map<string, ActorState>()
-  readonly actorList: ActorState[] = []
-  readonly devices = new Map<DeviceId, DeviceRuntime>()
+export class BlockSimulation extends SimulationCore<ModelArchetype> {
   readonly primitiveDefs: PrimitivePropDef[] = []
   readonly rollingProps = new Map<string, RollingRuntime>()
   readonly surfaces: SurfacePatch[] = []
   readonly dominoes = new Map<string, DominoRuntime>()
   readonly noiseWaves: NoiseWave[] = []
   readonly brittleUntil = new Map<string, number>()
-  readonly slots = new Map<string, string>() // slotId -> actorId
-  readonly publicObstacles = new Set<string>()
-  readonly dead = new Set<string>()
   private pendingDominoes: { id: string; at: number; causeEventId: number }[] = []
-
-  next = 0
-  queue: BlockOrder[] = []
-  orderLog: BlockOrder[] = []
-  opening: BlockPlan[] = []
-  inputs: { tick: number; plans: BlockPlan[] }[] = []
-  events: SimEvent[] = []
-  rank: 'S' | 'A' | 'B' | null = null
-  cameraRequests: CameraRequest[] = []
 
   // World element flags
   clampLoosened = false
@@ -385,10 +154,7 @@ export class BlockSimulation {
   paintActiveUntil = -1
   paintEventId?: number
   paintExpired = false
-  truckSweepStart = -1
-  truckSweepUntil = -1
   truckEventId?: number
-  trafficLightPhase: TrafficLightPhase = 'green'
   readonly vehicles: VehicleState[] = [
     {
       id: 'V_TRUCK',
@@ -430,10 +196,6 @@ export class BlockSimulation {
       stopped: false,
     },
   ]
-  /** Visual lead truck X position along South Road (compat alias) */
-  get truckX() {
-    return this.vehicles[0].x
-  }
   // Only set when an actual T2 electrocution causes T1's active escape.
   get witnessFlight() {
     const panic = this.actors.get('T1')?.panic
@@ -442,33 +204,15 @@ export class BlockSimulation {
     const cause = this.events[witness.parents[0] - 1]
     if (cause?.source === 'T2' && cause.deathType === 'electrocute') return witness
   }
-  chainTick?: number
-
-  private serial = 0
   private incidents: WitnessIncident[] = []
   private clues: ClueIncident[] = []
-  private prevInside = new Map<string, Set<string>>() // actorId -> set of zoneIds at t-1
-
   constructor(level: BlockLevel = createBlockLevel(), options: RunOptions = {}) {
-    this.level = validateBlockLevel(level)
-    this.seed = options.seed ?? this.level.seed
-    this.mode = options.mode ?? 'standard'
-    this.graph = buildNavGraph(this.level.nodes, this.level.edges, this.level.blockers)
-    for (const z of this.level.zones) this.zones.set(z.id, z)
+    super(validateBlockLevel(level), options)
     const roadZone = this.zones.get('Z_ROAD')
     if (roadZone) {
       for (const v of this.vehicles) {
         v.z = roadZone.z + v.lane * 1.55
       }
-    }
-    for (const d of this.level.devices) {
-      this.devices.set(d.id, {
-        def: d,
-        used: false,
-        cooldownUntil: 0,
-        activeUntil: -1,
-        toggled: false,
-      })
     }
     // Register explicit level primitives + deterministic seeded Prop Slots (chaos/daily mode)
     const spawned = [
@@ -548,54 +292,9 @@ export class BlockSimulation {
         if (!modelBag.length) modelBag = shuffledBag()
         modelType = modelBag.pop()!
       }
-      const startPos = [...this.graph.nodes.get(a.startNode)!.pos] as Vec3
-      const st: ActorState = {
-        def: a,
-        modelType,
-        pos: startPos,
-        yaw: 0,
-        moving: false,
-        priority: 'P4',
-        scheduleIndex: 0,
-        dwellLeft: a.schedule[0].dwell,
-        path: [a.startNode],
-        pathCursor: 0,
-        heldSlot: null,
-        knownHazards: new Set(),
-        investigatedClues: new Set(),
-        followTimer: 0,
-        intentLabel: a.schedule[0].label,
-        rerouteReason: '',
-      }
-      this.actors.set(a.id, st)
-      this.actorList.push(st)
-      if (a.schedule[0].slot) this.acquireSlot(a.id, a.schedule[0].slot)
-      this.prevInside.set(a.id, this.computeZonesForPos(startPos))
+      this.addActor(a, modelType)
     }
   }
-
-  get last() {
-    return this.next - 1
-  }
-
-  get casualties() {
-    let n = 0
-    for (const a of this.actorList) if (!a.def.target && this.dead.has(a.def.id)) n++
-    return n
-  }
-
-  get targetsDead() {
-    let n = 0
-    for (const a of this.actorList) if (a.def.target && this.dead.has(a.def.id)) n++
-    return n
-  }
-
-  get targetsTotal() {
-    let n = 0
-    for (const a of this.actorList) if (a.def.target) n++
-    return n
-  }
-
   /**
    * False-deadlock-safe exhaustion detection (SPEC §6.3, AT-17).
    * Returns true ONLY when an alive target has zero remaining configured opportunities
@@ -654,245 +353,15 @@ export class BlockSimulation {
     return false
   }
 
-  private computeZonesForPos(pos: Vec3): Set<string> {
-    const inside = new Set<string>()
-    for (const z of this.level.zones) {
-      if (Math.abs(pos[0] - z.x) <= z.w / 2 && Math.abs(pos[2] - z.z) <= z.d / 2) inside.add(z.id)
-    }
-    return inside
-  }
-
-  insideZone(actorId: string, zoneId: string): boolean {
-    if (this.dead.has(actorId)) return false
-    const a = this.actors.get(actorId)
-    const z = this.zones.get(zoneId)
-    if (!a || !z) return false
-    return Math.abs(a.pos[0] - z.x) <= z.w / 2 && Math.abs(a.pos[2] - z.z) <= z.d / 2
-  }
-
-  deviceUnavailable(id: DeviceId, checkRequires = false): string {
-    const d = this.devices.get(id)
-    if (!d) return '未知机关'
-    if (d.preparingUntil !== undefined) return '准备中，无法撤销'
-    if (d.def.consumable && d.used) return '机关已使用'
-    if (!d.def.consumable && this.next < d.cooldownUntil) {
-      return `冷却中（剩余 ${fmtSec(d.cooldownUntil - this.next)} 秒）`
-    }
-    if (checkRequires && d.def.requires) {
-      if (d.def.requires === 'CLAMP' && !this.clampLoosened) return '卡扣未松开，吊臂无法释放'
-    }
-    return ''
-  }
-
-  private acquireSlot(actorId: string, slotId: string): boolean {
-    const holder = this.slots.get(slotId)
-    if (holder && holder !== actorId) return false
-    this.releaseSlot(actorId)
-    this.slots.set(slotId, actorId)
-    this.actors.get(actorId)!.heldSlot = slotId
-    return true
-  }
-
-  /** Unified slot release path for completion, interruption, and death (ADR-005, AT-13). */
-  releaseSlot(actorId: string) {
-    const a = this.actors.get(actorId)
-    if (!a || !a.heldSlot) return
-    if (this.slots.get(a.heldSlot) === actorId) this.slots.delete(a.heldSlot)
-    a.heldSlot = null
-  }
-
-  private log(
-    kind: string,
-    source: string,
-    message: string,
-    affected: string[] = [],
-    parents: number[] = [],
-    extra?: { zone?: string; accident?: number; deathType?: DeathType },
-  ): number {
-    const id = this.events.length + 1
-    this.events.push({
-      id,
-      tick: this.next,
-      kind,
-      source,
-      affected,
-      parents,
-      message,
-      zone: extra?.zone,
-      accident: extra?.accident,
-      deathType: extra?.deathType,
-    })
-    return id
-  }
-
-  draft(): BlockPlan[] {
-    return this.queue.map((o) => ({
-      device: o.device,
-      delay: o.delay,
-      trigger: structuredClone(o.trigger),
-      keep: o.id,
-    }))
-  }
-
-  private detectCycles(plans: BlockPlan[]): string | null {
-    const edges = new Map<string, Set<string>>()
-    for (const p of plans) {
-      if (p.trigger.kind !== 'event') continue
-      if (p.trigger.source === p.device) return '禁止自触发循环'
-      if (!edges.has(p.trigger.source)) edges.set(p.trigger.source, new Set())
-      edges.get(p.trigger.source)!.add(p.device)
-    }
-    const state = new Map<string, 1 | 2>() // 1=visiting, 2=done
-    const dfs = (u: string): boolean => {
-      state.set(u, 1)
-      for (const v of edges.get(u) ?? []) {
-        const s = state.get(v)
-        if (s === 1) return true
-        if (!s && dfs(v)) return true
-      }
-      state.set(u, 2)
-      return false
-    }
-    for (const u of edges.keys()) {
-      if (!state.has(u) && dfs(u)) return '检测到循环事件绑定'
-    }
-    return null
-  }
-
-  /**
-   * Atomically validate and commit the draft plan list.
-   * - Kept orders preserve their absolute due tick and event ancestry even when reordered.
-   * - Cycle checks prevent self-triggering and mutual event loops (AT-12).
-   */
-  submit(plans: BlockPlan[]) {
-    if (this.rank) throw Error('本局已结束')
-    const cycleErr = this.detectCycles(plans)
-    if (cycleErr) throw Error(cycleErr)
-
-    let seq = this.serial
-    const kept = new Set<number>()
-    const nextQueue: BlockOrder[] = plans.map((p) => {
-      if (p.keep !== undefined) {
-        const old = this.queue.find((o) => o.id === p.keep)
-        if (
-          !old ||
-          kept.has(old.id) ||
-          old.device !== p.device ||
-          old.delay !== p.delay ||
-          JSON.stringify(old.trigger) !== JSON.stringify(p.trigger)
-        ) {
-          throw Error('预约已变化，请重新编辑')
-        }
-        kept.add(old.id)
-        return old
-      }
-
-      if (!this.devices.has(p.device)) throw Error('无效机关: ' + p.device)
-      if (!Number.isSafeInteger(p.delay) || p.delay < 0 || p.delay % 6 !== 0)
-        throw Error('请以 0.1 秒为单位设置非负延时')
-
-      const d = this.devices.get(p.device)!
-      if (d.def.consumable && d.used) throw Error(d.def.name + '已使用')
-
-      if (p.trigger.kind === 'enter') {
-        const a = this.actors.get(p.trigger.actor)
-        if (!a || this.dead.has(p.trigger.actor)) throw Error('条件角色不可用')
-        if (!this.zones.has(p.trigger.zone)) throw Error('条件区域无效')
-      } else if (p.trigger.kind === 'event') {
-        const validSource =
-          this.devices.has(p.trigger.source as DeviceId) || this.actors.has(p.trigger.source)
-        if (!validSource) throw Error('事件来源无效')
-      } else if (p.trigger.kind !== 'timed') {
-        throw Error('未知触发类型')
-      }
-
-      const id = ++seq
-      const due = p.trigger.kind === 'timed' ? this.next + p.delay : undefined
-      return {
-        device: p.device,
-        delay: p.delay,
-        trigger: structuredClone(p.trigger),
-        id,
-        due,
-        status: due !== undefined ? 'scheduled' : 'waiting',
-      }
-    })
-
-    for (const old of this.queue) {
-      if (!kept.has(old.id)) {
-        old.status = 'cancelled'
-        old.reason = '玩家取消'
-        this.orderLog.push(old)
-        this.log('cancel', old.device, `已取消 #${old.id}`)
-      }
-    }
-    for (const o of nextQueue) {
-      if (!kept.has(o.id)) {
-        const desc =
-          o.trigger.kind === 'timed'
-            ? `排期第 ${o.due} 步`
-            : o.trigger.kind === 'enter'
-              ? `${o.trigger.actor} 进入 ${o.trigger.zone} 后 ${fmtSec(o.delay)} 秒`
-              : `${o.trigger.source}:${o.trigger.event} 后 ${fmtSec(o.delay)} 秒`
-        this.log('submit', o.device, `#${o.id} ${desc}`)
-      }
-    }
-
-    this.serial = seq
-    this.queue = nextQueue
-    this.inputs.push({ tick: this.next, plans: structuredClone(plans) })
-    if (this.next === 0) {
-      this.opening = nextQueue.map(({ device, delay, trigger }) => ({
-        device,
-        delay,
-        trigger: structuredClone(trigger),
-      }))
-    }
-  }
-
-  dismissOrderLog(orderId: number) {
-    this.orderLog = this.orderLog.filter((o) => o.id !== orderId)
-  }
-
-  private startOrder(o: BlockOrder) {
-    const reason = this.deviceUnavailable(o.device, true)
-    if (reason) {
-      o.status = 'rejected'
-      o.reason = reason
-      this.orderLog.push(o)
-      this.log('reject', o.device, `#${o.id} ${reason}`)
-      return
-    }
-    const d = this.devices.get(o.device)!
-    const parents = o.cause ? [o.cause] : []
-    const startEv = this.log('start', o.device, `#${o.id} ${d.def.name}启动`, [], parents)
-    o.status = 'started'
-    o.startedTick = this.next
-    d.preparingUntil = this.next + d.def.prepare
-    d.prepareStartEventId = startEv
-    d.prepareOrderId = o.id
-    this.orderLog.push(o)
+  protected override checkPrerequisite(id: DeviceId) {
+    return id === 'CLAMP' && !this.clampLoosened ? '卡扣未松开，吊臂无法释放' : ''
   }
 
   private resolveDevice(
     d: DeviceRuntime,
     pendingHits: Map<string, { type: DeathType; accident: number; parents: number[]; pos: Vec3 }>,
   ) {
-    const startEv = d.prepareStartEventId!
-    const orderId = d.prepareOrderId
-    d.preparingUntil = undefined
-    d.prepareStartEventId = undefined
-    d.prepareOrderId = undefined
-
-    const ord = this.orderLog.find((o) => o.id === orderId)
-    if (ord) {
-      ord.status = 'completed'
-      ord.effectTick = this.next
-    }
-
-    if (d.def.consumable) d.used = true
-    if (d.def.cooldown > 0) d.cooldownUntil = this.next + d.def.cooldown
-
+    const startEv = this.completeOrder(d)
     const id = d.def.id
     if (id === 'CLAMP') {
       this.clampLoosened = true
@@ -1061,7 +530,10 @@ export class BlockSimulation {
       if (s.explosive) {
         for (const a of this.actorList) {
           if (this.dead.has(a.def.id)) continue
-          if (Math.abs(a.pos[0] - patch.x) <= patch.w / 2 && Math.abs(a.pos[2] - patch.z) <= patch.d / 2) {
+          if (
+            Math.abs(a.pos[0] - patch.x) <= patch.w / 2 &&
+            Math.abs(a.pos[2] - patch.z) <= patch.d / 2
+          ) {
             this.recordHit(pendingHits, a.def.id, 'electrocute', ev, [startEv, ev], [...a.pos] as Vec3)
           }
         }
@@ -1077,13 +549,9 @@ export class BlockSimulation {
             Math.abs(a.pos[2] - dm.fallZ) <= dm.fallD / 2,
         )
         .map((a) => a.def.id)
-      const ev = this.log(
-        'activated',
-        p.id,
-        `${p.name} 倾倒坍塌，封锁通行并迫使绕路`,
-        hitActors,
-        [startEv],
-      )
+      const ev = this.log('activated', p.id, `${p.name} 倾倒坍塌，封锁通行并迫使绕路`, hitActors, [
+        startEv,
+      ])
       d.lastActivatedEventId = ev
       if (dom) {
         dom.fallen = true
@@ -1108,7 +576,13 @@ export class BlockSimulation {
       const n = p.noise
       const ev = this.log('noise', p.id, `${p.name} 发出清脆声响，吸引附近人员查看`, [], [startEv])
       d.lastActivatedEventId = ev
-      this.noiseWaves.push({ id: ev, pos: [...p.pos] as Vec3, radius: n.radius, tick: t, expiresAt: t + 60 })
+      this.noiseWaves.push({
+        id: ev,
+        pos: [...p.pos] as Vec3,
+        radius: n.radius,
+        tick: t,
+        expiresAt: t + 60,
+      })
       // Pull nearby living P4 NPCs (including targets!) into P3 Investigate toward lureNode
       for (const a of this.actorList) {
         if (this.dead.has(a.def.id) || a.priority !== 'P4' || a.slip) continue
@@ -1121,7 +595,13 @@ export class BlockSimulation {
           a.intentLabel = `被${p.name}声响吸引，前往查看`
           a.rerouteReason = `听到 ${p.name} 异响（P3 调查）`
           this.assignPathTo(a, n.lureNode)
-          this.log('investigate', a.def.id, `${a.def.name} 被 ${p.name} 声响吸引前往调查`, [a.def.id], [ev])
+          this.log(
+            'investigate',
+            a.def.id,
+            `${a.def.name} 被 ${p.name} 声响吸引前往调查`,
+            [a.def.id],
+            [ev],
+          )
         }
       }
     }
@@ -1236,8 +716,10 @@ export class BlockSimulation {
       if (this.surfaces[i].expiresAt < t) this.surfaces.splice(i, 1)
     }
 
-    const overlaps = (a: { x: number; z: number; w: number; d: number }, b: { x: number; z: number; w: number; d: number }) =>
-      Math.abs(a.x - b.x) <= (a.w + b.w) / 2 && Math.abs(a.z - b.z) <= (a.d + b.d) / 2
+    const overlaps = (
+      a: { x: number; z: number; w: number; d: number },
+      b: { x: number; z: number; w: number; d: number },
+    ) => Math.abs(a.x - b.x) <= (a.w + b.w) / 2 && Math.abs(a.z - b.z) <= (a.d + b.d) / 2
 
     const zCorner = this.zones.get('Z_CORNER')
     for (const patch of this.surfaces) {
@@ -1246,7 +728,13 @@ export class BlockSimulation {
         if (patch.tags.has('oil') && !patch.tags.has('fire')) {
           patch.tags.add('fire')
           patch.ignitedAt = t
-          const ev = this.log('ignite', 'POWERBOX', '配电箱火花引燃地面油渍！', [], [patch.sourceEventId, this.powerEventId])
+          const ev = this.log(
+            'ignite',
+            'POWERBOX',
+            '配电箱火花引燃地面油渍！',
+            [],
+            [patch.sourceEventId, this.powerEventId],
+          )
           patch.sourceEventId = ev
         }
         if (patch.tags.has('wet')) {
@@ -1257,10 +745,21 @@ export class BlockSimulation {
       // Fire spreads to overlapping oil patches after 12-tick delay
       if (patch.tags.has('fire') && patch.ignitedAt !== undefined && t >= patch.ignitedAt + 12) {
         for (const other of this.surfaces) {
-          if (other !== patch && other.tags.has('oil') && !other.tags.has('fire') && overlaps(patch, other)) {
+          if (
+            other !== patch &&
+            other.tags.has('oil') &&
+            !other.tags.has('fire') &&
+            overlaps(patch, other)
+          ) {
             other.tags.add('fire')
             other.ignitedAt = t
-            const ev = this.log('ignite', patch.id, '火焰延迟蔓延点燃相邻油渍', [], [patch.sourceEventId, other.sourceEventId])
+            const ev = this.log(
+              'ignite',
+              patch.id,
+              '火焰延迟蔓延点燃相邻油渍',
+              [],
+              [patch.sourceEventId, other.sourceEventId],
+            )
             other.sourceEventId = ev
           }
         }
@@ -1277,7 +776,13 @@ export class BlockSimulation {
         patch.tags.delete('fire')
         patch.tags.add('sprinkler')
         patch.tags.add('wet')
-        const ev = this.log('sprinkler', patch.id, '烟感喷淋启动，灭火并形成大面积导电水渍', [], [patch.sourceEventId])
+        const ev = this.log(
+          'sprinkler',
+          patch.id,
+          '烟感喷淋启动，灭火并形成大面积导电水渍',
+          [],
+          [patch.sourceEventId],
+        )
         patch.sourceEventId = ev
         if (zCorner && overlaps(patch, zCorner)) {
           this.waterActive = true
@@ -1293,21 +798,36 @@ export class BlockSimulation {
         if (!inside) continue
 
         if (patch.tags.has('fire')) {
-          this.recordHit(pendingHits, a.def.id, 'electrocute', patch.sourceEventId, [patch.sourceEventId], [...a.pos] as Vec3)
+          this.recordHit(
+            pendingHits,
+            a.def.id,
+            'electrocute',
+            patch.sourceEventId,
+            [patch.sourceEventId],
+            [...a.pos] as Vec3,
+          )
           continue
         }
         if (patch.tags.has('wet') && patch.tags.has('electric')) {
           const parents = this.powerEventId
             ? [patch.sourceEventId, this.powerEventId]
             : [patch.sourceEventId]
-          this.recordHit(pendingHits, a.def.id, 'electrocute', patch.sourceEventId, parents, [...a.pos] as Vec3)
+          this.recordHit(pendingHits, a.def.id, 'electrocute', patch.sourceEventId, parents, [
+            ...a.pos,
+          ] as Vec3)
           continue
         }
         if (patch.tags.has('ice')) {
           const wasBrittle = (this.brittleUntil.get(a.def.id) ?? -1) >= t
           this.brittleUntil.set(a.def.id, t + 300)
           if (!wasBrittle) {
-            this.log('brittle', a.def.id, `${a.def.name} 踏入液氮冰面，身体脆化打滑`, [a.def.id], [patch.sourceEventId])
+            this.log(
+              'brittle',
+              a.def.id,
+              `${a.def.name} 踏入液氮冰面，身体脆化打滑`,
+              [a.def.id],
+              [patch.sourceEventId],
+            )
           }
           // Slip forward along facing direction; if brittle & hits wall/saw -> shatter!
           const sx = a.pos[0] + Math.sin(a.yaw) * 0.06
@@ -1316,8 +836,16 @@ export class BlockSimulation {
             (b) => sx >= b.minX - 0.3 && sx <= b.maxX + 0.3 && sz >= b.minZ - 0.3 && sz <= b.maxZ + 0.3,
           )
           if (hitObs) {
-            const ev = this.log('effect', patch.id, `${a.def.name} 结冰脆化后撞击硬物碎裂`, [a.def.id], [patch.sourceEventId])
-            this.recordHit(pendingHits, a.def.id, 'crush', ev, [patch.sourceEventId, ev], [...a.pos] as Vec3)
+            const ev = this.log(
+              'effect',
+              patch.id,
+              `${a.def.name} 结冰脆化后撞击硬物碎裂`,
+              [a.def.id],
+              [patch.sourceEventId],
+            )
+            this.recordHit(pendingHits, a.def.id, 'crush', ev, [patch.sourceEventId, ev], [
+              ...a.pos,
+            ] as Vec3)
           }
         } else if (patch.tags.has('oil') && a.moving) {
           // Slight oil slide nudge
@@ -1408,18 +936,6 @@ export class BlockSimulation {
     }
   }
 
-  assignPathTo(a: ActorState, targetNodeId: string): boolean {
-    const startNodeId = nearestNode(this.graph, a.pos)
-    const path = findPath(this.graph, startNodeId, targetNodeId, {
-      publicObstacles: this.publicObstacles,
-      knownHazards: a.knownHazards,
-    })
-    if (!path) return false
-    a.path = path
-    a.pathCursor = path.length > 1 && dist3(a.pos, this.graph.nodes.get(path[0])!.pos) < 0.25 ? 1 : 0
-    return true
-  }
-
   private repathActor(a: ActorState, reason: string) {
     const goal = a.path[a.path.length - 1]
     if (!goal) return
@@ -1432,19 +948,6 @@ export class BlockSimulation {
         a.rerouteReason = '原路线受阻，转向备用点'
       }
     }
-  }
-
-  /** Helper to compute path preview (world positions) for Reaper Vision */
-  getIntentPath(actorId: string): Vec3[] {
-    const a = this.actors.get(actorId)
-    if (!a || this.dead.has(actorId)) return []
-    if (a.slip) return [[...a.pos] as Vec3, [...a.slip.to] as Vec3]
-    const pts: Vec3[] = [[...a.pos] as Vec3]
-    for (let i = a.pathCursor; i < a.path.length; i++) {
-      const n = this.graph.nodes.get(a.path[i])
-      if (n) pts.push([...n.pos] as Vec3)
-    }
-    return pts
   }
 
   private stepActor(
@@ -1632,79 +1135,6 @@ export class BlockSimulation {
     }
   }
 
-  private resumeRoutine(a: ActorState) {
-    const stop = a.def.schedule[a.scheduleIndex]
-    a.intentLabel = stop.label
-    if (stop.follow && this.dead.has(stop.follow)) {
-      a.scheduleIndex = 0
-      a.dwellLeft = a.def.schedule[0].dwell
-      a.intentLabel = a.def.schedule[0].label
-      this.assignPathTo(a, a.def.fallbackNode)
-      return
-    }
-    const goal = stop.node
-    if (!this.assignPathTo(a, goal)) {
-      // Current schedule node is blocked/avoided -> skip to next reachable stop or fallback
-      this.advanceSchedule(a)
-    }
-  }
-
-  private advanceSchedule(a: ActorState) {
-    const len = a.def.schedule.length
-    for (let tries = 0; tries < len; tries++) {
-      a.scheduleIndex = (a.scheduleIndex + 1) % len
-      const stop = a.def.schedule[a.scheduleIndex]
-      a.dwellLeft = stop.dwell
-      a.intentLabel = stop.label
-      if (stop.follow) {
-        if (this.dead.has(stop.follow)) {
-          this.log('fallback', a.def.id, `${a.def.name} 失去跟随目标 ${stop.follow}，返回拍摄点`, [
-            a.def.id,
-          ])
-          a.rerouteReason = `跟随对象 ${stop.follow} 失效，回到备用拍摄点`
-          continue
-        }
-        a.followTimer = 0
-        const targetNode = nearestNode(this.graph, this.actors.get(stop.follow)!.pos)
-        if (this.assignPathTo(a, targetNode)) return
-      } else {
-        if (this.assignPathTo(a, stop.node)) return
-      }
-    }
-    this.assignPathTo(a, a.def.fallbackNode)
-  }
-
-  private advanceAlongPath(a: ActorState, speed: number): boolean {
-    if (a.pathCursor >= a.path.length) return true
-    const stepDist = speed / HZ
-    let remaining = stepDist
-    while (remaining > 1e-6 && a.pathCursor < a.path.length) {
-      const target = this.graph.nodes.get(a.path[a.pathCursor])!.pos
-      const dx = target[0] - a.pos[0]
-      const dy = target[1] - a.pos[1]
-      const dz = target[2] - a.pos[2]
-      const d = Math.hypot(dx, dy, dz)
-      if (d <= remaining + 1e-6) {
-        a.pos[0] = target[0]
-        a.pos[1] = target[1]
-        a.pos[2] = target[2]
-        if (d > 1e-4) a.yaw = Math.atan2(dx, dz)
-        remaining -= d
-        a.pathCursor++
-      } else {
-        const ratio = remaining / d
-        a.pos[0] += dx * ratio
-        a.pos[1] += dy * ratio
-        a.pos[2] += dz * ratio
-        a.yaw = Math.atan2(dx, dz)
-        a.moving = true
-        return false
-      }
-    }
-    a.moving = a.pathCursor < a.path.length
-    return a.pathCursor >= a.path.length
-  }
-
   private checkPerception() {
     for (const inc of this.incidents) {
       if (this.next > inc.expiresAt) continue
@@ -1727,6 +1157,7 @@ export class BlockSimulation {
           a.job = undefined
           a.investigate = undefined
           a.priority = 'P1'
+          a.activity = 'panic'
           const wEv = this.log(
             'witness',
             a.def.id,
@@ -1777,14 +1208,7 @@ export class BlockSimulation {
       { type: DeathType; accident: number; parents: number[]; pos: Vec3 }
     >()
 
-    // 1. Execute due orders in deterministic submission/reordered sequence
-    const remaining: BlockOrder[] = []
-    for (const o of this.queue) {
-      if (o.due === t) this.startOrder(o)
-      else remaining.push(o)
-    }
-    this.queue = remaining
-
+    this.startDueOrders()
     // 2. Resolve devices completing preparation on tick t
     for (const d of this.devices.values()) {
       if (d.preparingUntil === t) this.resolveDevice(d, pendingHits)
@@ -1841,7 +1265,10 @@ export class BlockSimulation {
         v.stopped = v.speed < 0.08
       } else {
         const targetSpeed = overrideActive ? v.maxSpeed * 1.95 : v.maxSpeed
-        v.speed = v.speed < targetSpeed ? Math.min(targetSpeed, v.speed + 0.34) : Math.max(targetSpeed, v.speed - 0.22)
+        v.speed =
+          v.speed < targetSpeed
+            ? Math.min(targetSpeed, v.speed + 0.34)
+            : Math.max(targetSpeed, v.speed - 0.22)
         v.stopped = false
       }
 
@@ -1858,7 +1285,12 @@ export class BlockSimulation {
     }
 
     // 3. Step all actors (movement, priority FSM, slipping)
-    for (const a of this.actorList) this.stepActor(a, pendingHits)
+    for (const a of this.actorList) {
+      if (this.dead.has(a.def.id)) continue
+      const before: Vec3 = [...a.pos]
+      this.stepActor(a, pendingHits)
+      this.updateMotion(a, before)
+    }
 
     // 4. Zone entry edge detection (after movement)
     for (const a of this.actorList) {
@@ -1910,7 +1342,9 @@ export class BlockSimulation {
           if (Math.abs(a.pos[2] - v.z) <= 1.65 && a.pos[0] >= minX && a.pos[0] <= maxX) {
             const parents = [this.truckEventId]
             if (a.panic?.causeEventId) parents.push(a.panic.causeEventId)
-            this.recordHit(pendingHits, a.def.id, 'crush', this.truckEventId, parents, [...a.pos] as Vec3)
+            this.recordHit(pendingHits, a.def.id, 'crush', this.truckEventId, parents, [
+              ...a.pos,
+            ] as Vec3)
           }
         }
       }
@@ -2019,145 +1453,7 @@ export class BlockSimulation {
     // 9. Perception & witnessing (L4 panic trigger + personal hazard awareness!)
     this.checkPerception()
 
-    // 10. Match conditional orders against events emitted during tick t (AT-12: n + max(1, d))
-    const newEvents = this.events.slice(eventStartIdx)
-    for (const ev of newEvents) {
-      for (const o of this.queue) {
-        if (o.due !== undefined || o.status !== 'waiting') continue
-        const matchEnter =
-          o.trigger.kind === 'enter' &&
-          ev.kind === 'enter' &&
-          ev.source === o.trigger.actor &&
-          ev.zone === o.trigger.zone
-        const matchEvent =
-          o.trigger.kind === 'event' && ev.source === o.trigger.source && ev.kind === o.trigger.event
-        if (matchEnter || matchEvent) {
-          o.due = t + Math.max(1, o.delay)
-          o.cause = ev.id
-          o.status = 'scheduled'
-          this.log('schedule', o.device, `#${o.id} 排期第 ${o.due} 步`, [], [ev.id])
-        }
-      }
-    }
-
-    // 11. Expire waiting orders whose condition主体 can no longer occur (AT-12)
-    this.queue = this.queue.filter((o) => {
-      if (o.due !== undefined || o.status !== 'waiting') return true
-      let expireReason = ''
-      if (o.trigger.kind === 'enter' && this.dead.has(o.trigger.actor)) {
-        expireReason = `${o.trigger.actor} 已死亡，条件失效`
-      } else if (o.trigger.kind === 'event') {
-        const srcDev = this.devices.get(o.trigger.source as DeviceId)
-        if (srcDev && srcDev.def.consumable && srcDev.used && srcDev.preparingUntil === undefined) {
-          expireReason = `${srcDev.def.name} 已消耗，事件不再发生`
-        } else if (this.actors.has(o.trigger.source) && this.dead.has(o.trigger.source)) {
-          expireReason = `${o.trigger.source} 已死亡，条件失效`
-        }
-      }
-      if (expireReason) {
-        o.status = 'rejected'
-        o.reason = expireReason
-        this.orderLog.push(o)
-        this.log('reject', o.device, `#${o.id} ${expireReason}`)
-        return false
-      }
-      return true
-    })
-
+    this.scheduleConditions(eventStartIdx)
     this.next++
-  }
-}
-
-export function deathLabel(type: DeathType): string {
-  switch (type) {
-    case 'decapitate':
-      return '玻璃斩首'
-    case 'pipe_crush':
-      return '钢管压碎'
-    case 'electrocute':
-      return '高压触电'
-    case 'bisect':
-      return '圆锯腰斩'
-    case 'crush':
-      return '车辆撞碎'
-  }
-}
-
-export function rankTitle(rank: 'S' | 'A' | 'B'): string {
-  return rank === 'S' ? '手术刀死神' : rank === 'A' ? '精密意外' : '混乱收割'
-}
-
-export type CloseUpMode = 'targets' | 'major' | 'off'
-
-export class BlockClock {
-  paused = true
-  speed = 1
-  closeUpMode: CloseUpMode = 'targets'
-  shot = 0
-  activeShot: CameraRequest | null = null
-  private debt = 0
-  private stamp?: number
-  private seenShots = 0
-
-  get backlog() {
-    return Math.max(0, Math.floor(this.debt))
-  }
-
-  pause() {
-    this.paused = true
-    this.stamp = undefined
-  }
-
-  resume(now: number) {
-    this.paused = false
-    this.stamp = now
-  }
-
-  skip() {
-    this.shot = 0
-    this.activeShot = null
-  }
-
-  resetShots() {
-    this.shot = 0
-    this.activeShot = null
-    this.seenShots = 0
-    this.debt = 0
-  }
-
-  advance(now: number, sim: BlockSimulation, afterStep?: (tick: number) => void) {
-    if (this.paused || this.stamp === undefined) return
-    const dt = Math.max(0, now - this.stamp) / 1000
-    this.stamp = now
-    if (!sim.rank) this.debt += dt * HZ * (this.shot > 0 ? 0.18 : this.speed)
-    if (this.shot > 0) {
-      this.shot = Math.max(0, this.shot - dt)
-      if (this.shot === 0) this.activeShot = null
-    }
-    while (!sim.rank && this.debt >= 1 - 1e-9) {
-      sim.step()
-      afterStep?.(sim.last)
-      this.debt--
-      if (sim.rank) this.debt = 0
-      if (sim.cameraRequests.length > this.seenShots) {
-        const req = sim.cameraRequests[sim.cameraRequests.length - 1]
-        this.seenShots = sim.cameraRequests.length
-        if (this.closeUpMode !== 'off') {
-          if (this.shot <= 0) {
-            this.shot = 2.8
-            this.activeShot = req
-          } else if (this.activeShot) {
-            // Already in a close-up -> merge notice instead of jarringly cutting cameras (SPEC §6.1)
-            const merged = new Set([...this.activeShot.victims, ...req.victims])
-            this.activeShot = {
-              ...this.activeShot,
-              victims: [...merged],
-              multi: merged.size > 1,
-              label: `${this.activeShot.label} + ${req.label}`,
-            }
-          }
-        }
-      }
-    }
   }
 }

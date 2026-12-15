@@ -173,29 +173,29 @@ try {
     [
       'A',
       [
-        [2050, 'fall_smash'],
-        [2381, 'electrocute'],
+        [2500, 'fall_smash'],
+        [2842, 'electrocute'],
       ],
       ['cart_tip', 'sprinkler', 'panic_spread'],
     ],
     [
       'B',
       [
-        [722, 'decapitate'],
-        [1070, 'electrocute'],
+        [887, 'decapitate'],
+        [1097, 'electrocute'],
       ],
       ['rolling_head', 'cart_tip'],
     ],
-    ['C', [[3844, 'explode']], ['crash_block', 'reroute', 'cigar']],
+    ['C', [[4631, 'explode']], ['crash_block', 'reroute', 'cigar']],
     [
       'D',
       [
-        [480, 'electrocute'],
-        [963, 'bisect'],
+        [438, 'electrocute'],
+        [1127, 'bisect'],
       ],
       ['wet', 'slip'],
     ],
-    ['E', [[1306, 'crush']], ['activated']],
+    ['E', [[1485, 'crush']], ['activated']],
   ]
   let memory
   for (let pass = 0; pass < 2; pass++)
@@ -320,11 +320,36 @@ try {
   await press('simple')
   await press('save')
   assert.equal((await advance(50)).lamps, 1)
+  await page.clock.resume()
   await click('nav a[href*="level=block"]')
-  await page.waitForFunction(() => window.inspectBlock, undefined, { polling: 50 })
+  await page.waitForFunction(() => window.inspectBlock)
   assert.equal(new URL(page.url()).searchParams.get('level'), 'block')
   assert.equal(await page.title(), 'DEADMAN · 街角工地与咖啡馆')
   assert.equal(await page.evaluate(() => window.inspectBlock().actors), 13)
+  // Verify bidirectional switch BACK to Manor Gala from Block!
+  await click('nav a[href*="level=manor"]')
+  await page.waitForFunction(() => window.inspectManor)
+  assert.equal(new URL(page.url()).searchParams.get('level'), 'manor')
+  assert.equal(await page.title(), 'DEADMAN · 庄园夜宴')
+  // Verify embedded Level Editor on Manor Gala (?level=manor&editor=1&qa=1)
+  await click('nav a[href*="editor=1"]')
+  await page.waitForFunction(() => window.inspectEditor && window.inspectManor && window.inspectManor().staticCalls > 0)
+  const ed0 = await page.evaluate(() => window.inspectEditor())
+  assert.equal(ed0.playtesting, false)
+  assert.equal(ed0.issues.filter((i) => i.severity === 'error').length, 0)
+  await page.locator('#editor-dock [data-tool="nav-node"]').click()
+  await page.mouse.click(720, 440)
+  await page.waitForFunction((n) => window.inspectEditor().nodes === n, ed0.nodes + 1)
+  await page.locator('#editor-dock [data-tool="place-prop"]').click()
+  await page.mouse.click(760, 460)
+  await page.waitForFunction((n) => window.inspectEditor().primitives === n, ed0.primitives + 1)
+  await shot('editor')
+  await page.locator('#ed-playtest').click()
+  await page.waitForFunction(() => window.inspectEditor().playtesting === true)
+  await page.locator('#ed-bind-baseline').click()
+  await page.waitForFunction(() => window.inspectEditor().baselines === 1)
+  await page.locator('#ed-playtest').click()
+  await page.waitForFunction(() => window.inspectEditor().playtesting === false)
   assert.deepEqual(errors, [])
   console.log(
     'PASS Manor Gala',

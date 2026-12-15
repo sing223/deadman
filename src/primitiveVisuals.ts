@@ -1,6 +1,24 @@
 import * as T from 'three'
-import type { BlockSimulation } from './blockSim.ts'
-import type { PrimitivePropDef } from './primitives.ts'
+import type { PrimitivePropDef, SurfaceTag } from './primitives.ts'
+import type { GameDeviceRuntime, Vec3 } from './simInterface.ts'
+
+export type PrimitiveSimView = {
+  readonly last: number
+  readonly primitiveDefs: readonly PrimitivePropDef[]
+  readonly devices: ReadonlyMap<string, GameDeviceRuntime>
+  readonly rollingProps: ReadonlyMap<string, { pos: Vec3; spin: number }>
+  readonly dominoes: ReadonlyMap<string, { fallen: boolean; fallenAt: number }>
+  readonly surfaces: readonly {
+    id: string
+    x: number
+    y?: number
+    z: number
+    w: number
+    d: number
+    tags: ReadonlySet<SurfaceTag>
+  }[]
+  readonly noiseWaves: readonly { id: number; pos: Vec3; radius: number; tick: number; expiresAt: number }[]
+}
 
 export type DynamicPickable = {
   id: string
@@ -170,7 +188,7 @@ export function createPrimitiveVisuals(scene: T.Scene) {
     waveMeshes.clear()
   }
 
-  function rebuild(sim: BlockSimulation): DynamicPickable[] {
+  function rebuild(sim: PrimitiveSimView): DynamicPickable[] {
     clear()
     const list: DynamicPickable[] = []
     for (const p of sim.primitiveDefs) {
@@ -199,7 +217,7 @@ export function createPrimitiveVisuals(scene: T.Scene) {
     return list
   }
 
-  function sync(sim: BlockSimulation, now: number) {
+  function sync(sim: PrimitiveSimView, now: number) {
     const t = Math.max(0, sim.last)
     // 1. Sync prop transforms (rolling, fallen domino, broken pot)
     for (const [id, entry] of propMap) {
@@ -260,7 +278,7 @@ export function createPrimitiveVisuals(scene: T.Scene) {
         root.add(m)
         surfaceMeshes.set(patch.id, m)
       }
-      m.position.set(patch.x, 0.036, patch.z)
+      m.position.set(patch.x, (patch.y ?? 0) + 0.036, patch.z)
       m.scale.set(patch.w, 1, patch.d)
       if (patch.tags.has('fire')) {
         const flicker = 0.65 + 0.15 * Math.sin(now * 0.01)
@@ -309,7 +327,7 @@ export function createPrimitiveVisuals(scene: T.Scene) {
       }
       const ratio = Math.min(1, Math.max(0.05, (t - w.tick) / Math.max(1, w.expiresAt - w.tick)))
       const rad = ratio * w.radius
-      m.position.set(w.pos[0], 0.08, w.pos[2])
+      m.position.set(w.pos[0], w.pos[1] + 0.08, w.pos[2])
       m.scale.set(rad, 1, rad)
       m.material.opacity = (1 - ratio) * 0.75
     }

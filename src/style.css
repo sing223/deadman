@@ -1369,8 +1369,17 @@ body.manor:after {
 .manor .person {
   font-size: 11px;
 }
-.manor.cinematic .level-switch {
+.m2.cinematic .level-switch {
   display: none;
+}
+@media (max-width: 1560px) {
+  .m2 nav .level-switch {
+    font-size: 0;
+    padding-left: 4px;
+  }
+  .m2 nav .level-switch a[aria-current] {
+    display: none;
+  }
 }
 @media (max-width: 1460px) {
   .manor #tools {
@@ -1384,13 +1393,6 @@ body.manor:after {
   .manor #target-bar {
     top: var(--pad);
     width: max-content;
-  }
-  .manor nav .level-switch {
-    font-size: 0;
-    padding-left: 4px;
-  }
-  .manor nav .level-switch a[aria-current] {
-    display: none;
   }
   .manor #objective {
     display: none;
@@ -1434,7 +1436,7 @@ body.manor:after {
   }
 }
 @media (max-width: 660px) {
-  .manor nav .level-switch {
+  .m2 nav .level-switch {
     display: none;
   }
   .manor #tools {

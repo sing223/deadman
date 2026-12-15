@@ -2,6 +2,7 @@ import * as T from 'three'
 import { buildManorScene } from './manorModel.ts'
 import { createManorEffects } from './manorEffects.ts'
 import { animateDeath } from './blockDeath.ts'
+import { createPrimitiveVisuals, type DynamicPickable } from './primitiveVisuals.ts'
 import { decode } from './voxel.ts'
 import { figure, prototype, attachAccessories } from './rig.ts'
 import { preset } from './effects.ts'
@@ -60,13 +61,14 @@ function collisionBoxes(level: ManorLevel) {
   const boxes: FloorColliderBox[] = [{ x: 0, y: -0.2, z: 0, hx: 34, hy: 0.2, hz: 34 }]
   for (const b of level.blockers) {
     const slab = b.id.startsWith('SLAB_')
-    if (!slab && !['WEST', 'EAST', 'NORTH', 'ENTRY_W', 'ENTRY_E'].includes(b.id)) continue
+    const ctrl = b.id.startsWith('CTRL_')
+    if (!slab && !ctrl && !['WEST', 'EAST', 'NORTH', 'ENTRY_W', 'ENTRY_E'].includes(b.id)) continue
     boxes.push({
       x: (b.minX + b.maxX) / 2,
-      y: slab ? 4.05 : 4,
+      y: slab ? 4.05 : ctrl ? 1.3 : 4,
       z: (b.minZ + b.maxZ) / 2,
       hx: (b.maxX - b.minX) / 2,
-      hy: slab ? 0.15 : 4,
+      hy: slab ? 0.15 : ctrl ? 1.3 : 4,
       hz: (b.maxZ - b.minZ) / 2,
     })
   }
@@ -101,6 +103,11 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
   scene.add(moon, moon.target, new T.HemisphereLight(0xd5e2ff, 0xc28f76, 1.13), ...lamps)
   const props = buildManorScene(scene, sim.level)
   const { pickables } = props.halos
+  const primitives = createPrimitiveVisuals(scene)
+  let dynamicPickables: DynamicPickable[] = primitives.rebuild(sim)
+  function syncPrimitives(s: ManorSimulation) {
+    dynamicPickables = primitives.rebuild(s)
+  }
   let staticCalls = 0
   const countPass = () => {
     staticCalls++
@@ -207,6 +214,14 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
         id = p.id
       }
     }
+    for (const p of dynamicPickables) {
+      if (!p.halo.visible || !ray.intersectObject(p.hit, false).length) continue
+      const distance = ray.ray.distanceSqToPoint(p.halo.getWorldPosition(centers))
+      if (distance < best) {
+        best = distance
+        id = p.id
+      }
+    }
     return id
   }
   function pick(ev: PointerEvent) {
@@ -247,6 +262,11 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
         !locked && (p.floor === 0 || effectiveView === '2f' || (p.floor === 1 && effectiveView === '1f'))
       p.halo.updateMatrixWorld()
     }
+    for (const p of dynamicPickables) {
+      const f = s.devices.get(p.id)?.def.floor ?? 0
+      p.halo.visible = !locked && (f === 0 || effectiveView === '2f' || (f === 1 && effectiveView === '1f'))
+      p.halo.updateMatrixWorld()
+    }
     let hovered = ''
     if (inside && !drag && !locked && !s.rank) {
       pointerRay(px, py)
@@ -254,17 +274,9 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     }
     if (!drag) canvas.style.cursor = hovered ? 'pointer' : 'grab'
     tip.hidden = !hovered
-    for (const p of pickables) {
-      const id = p.id,
-        state = deviceState(s, id, draft),
-        hot = id === hovered
-      p.state = state
-      p.pulse = 0.5 + 0.5 * Math.sin(now * 0.00285)
-      p.tint.setHex(palette[state])
-      if (hot) p.tint.lerp(white, 0.4)
-      p.opacity = hot ? 1 : state === '已消耗' ? 0.18 : (vision ? 0.85 : 0.68) + 0.14 * p.pulse
-      if (!hot) continue
-      const d = s.devices.get(id)!.def
+    const showTip = (id: string, state: keyof typeof palette) => {
+      const d = s.devices.get(id)?.def
+      if (!d) return
       if (tip.dataset.device !== id || tip.dataset.state !== state) {
         tip.dataset.device = id
         tip.dataset.state = state
@@ -276,6 +288,27 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
       tip.style.left = clamp(px + 18, 8, innerWidth - tip.offsetWidth - 8) + 'px'
       tip.style.top = Math.max(8, py - tip.offsetHeight - 16) + 'px'
     }
+    for (const p of pickables) {
+      const id = p.id,
+        state = deviceState(s, id, draft),
+        hot = id === hovered
+      p.state = state
+      p.pulse = 0.5 + 0.5 * Math.sin(now * 0.00285)
+      p.tint.setHex(palette[state])
+      if (hot) p.tint.lerp(white, 0.4)
+      p.opacity = hot ? 1 : state === '已消耗' ? 0.18 : (vision ? 0.85 : 0.68) + 0.14 * p.pulse
+      if (hot) showTip(id, state)
+    }
+    for (const p of dynamicPickables) {
+      if (!s.devices.has(p.id)) continue
+      const state = deviceState(s, p.id, draft),
+        hot = p.id === hovered
+      p.state = state
+      p.ring.material.color.setHex(palette[state])
+      if (hot) p.ring.material.color.lerp(white, 0.4)
+      p.ring.material.opacity = hot ? 1 : state === '已消耗' ? 0.2 : 0.84
+      if (hot) showTip(p.id, state)
+    }
   }
   const white = new T.Color(0xffffff)
 
@@ -284,10 +317,11 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
   let hoverInterceptor: ((ev: PointerEvent, worldPos: Vec3 | null) => void) | null = null
   const groundPlane = new T.Plane(new T.Vector3(0, 1, 0), 0)
   const hitGround = new T.Vector3()
-  function raycastGround(clientX: number, clientY: number): Vec3 | null {
+  function raycastGround(clientX: number, clientY: number, planeY = 0): Vec3 | null {
     pointerRay(clientX, clientY)
+    groundPlane.constant = -planeY
     if (!ray.ray.intersectPlane(groundPlane, hitGround)) return null
-    return [hitGround.x, 0, hitGround.z]
+    return [hitGround.x, planeY, hitGround.z]
   }
   function setClickInterceptor(
     fn: ((ev: PointerEvent, worldPos: Vec3 | null, pickedId: string) => boolean) | null,
@@ -534,6 +568,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     }
     direct(s, clock, dt, elapsed)
     props.sync(s, now / 1000, shot, elapsed, quality.simple)
+    if (dynamicPickables.length || s.surfaces.length || s.noiseWaves.length) primitives.sync(s, now)
     fx.draw(quality, props.floor2Group.visible)
     moon.castShadow = renderer.shadowMap.enabled = quality.shadows
     for (let i = 1; i < lamps.length; i++) lamps[i].visible = !quality.simple
@@ -551,9 +586,14 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
   }
 
   function renderOverlay(s: ManorSimulation, vision: boolean, svg: SVGSVGElement, root: HTMLElement) {
-    const anchors = new Map(
-      pickables.filter((p) => p.halo.visible).map((p) => [p.id, project(...p.halo.position.toArray())]),
-    )
+    const anchors = new Map<string, [number, number]>([
+      ...pickables
+        .filter((p) => p.halo.visible)
+        .map((p): [string, [number, number]] => [p.id, project(...p.halo.position.toArray())]),
+      ...dynamicPickables
+        .filter((p) => p.halo.visible)
+        .map((p): [string, [number, number]] => [p.id, project(...p.halo.position.toArray())]),
+    ])
     const paths: string[] = [],
       links: string[] = []
     const taken = [...anchors.values()]
@@ -565,16 +605,17 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
         const x = (a[0] + b[0]) / 2,
           y = (a[1] + b[1]) / 2 - 22
         links.push(
-          `<path d="M${a} Q${x} ${y - 22} ${b}" stroke="#7aeaff" stroke-width="1.7" stroke-dasharray="5 4" fill="none"/>`,
+          `<path d="M${a} Q${x} ${y - 22} ${b}" stroke="#7aeaff" stroke-width="1.9" stroke-dasharray="5 4" fill="none"/>`,
         )
         if (
           innerWidth > 660 &&
-          scale > 17 &&
-          !taken.some(([u, v]) => Math.abs(u - x) < 52 && Math.abs(v - y) < 24)
+          scale > 11 &&
+          !taken.some(([u, v]) => Math.abs(u - x) < 50 && Math.abs(v - y) < 22)
         ) {
           taken.push([x, y])
+          const tw = Math.max(66, link.label.length * 11 + 14)
           links.push(
-            `<g class="link-caption" transform="translate(${x} ${y})"><rect x="-31" y="-10" width="62" height="20" rx="8" fill="#0b1728e0"/><text y="4" font-size="11" fill="#9beeff" text-anchor="middle">${link.label}</text></g>`,
+            `<g class="link-caption" transform="translate(${x} ${y})"><rect x="${-tw / 2}" y="-10" width="${tw}" height="20" rx="8" fill="#0b1728e8" stroke="#7aeaff55"/><text y="4" font-size="11" fill="#9beeff" text-anchor="middle">${link.label}</text></g>`,
           )
         }
       }
@@ -635,7 +676,8 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
       staticCalls,
       calls: renderer.info.render.calls,
       ...renderer.info.memory,
-      halos: pickables.length,
+      halos: pickables.length + dynamicPickables.length,
+      primitiveCount: dynamicPickables.length,
       haloPoints: Object.fromEntries(
         pickables.map((p) => [p.id, project(...p.halo.position.toArray())]),
       ),
@@ -663,7 +705,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     raycastGround,
     setClickInterceptor,
     setHoverInterceptor,
-    syncPrimitives() {},
+    syncPrimitives,
     setViewMode,
     getViewMode: () => viewMode,
     getEffectiveView: () => effectiveView,

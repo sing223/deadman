@@ -7,13 +7,14 @@ import {
   type BlockLevel,
   type DeviceId,
 } from './blockSim.ts'
+import { ManorSimulation, validateManorLevel } from './manorSim.ts'
 import {
   diagnoseBlockLevel,
   instantiateTemplate,
   type RegressionBaseline,
   type SchemaIssue,
 } from './primitives.ts'
-import type { BlockWorld } from './blockWorld.ts'
+import type { GameSimulation, ViewLayerMode } from './simInterface.ts'
 
 export type EditorTool =
   | 'select'
@@ -26,11 +27,21 @@ export type EditorTool =
   | 'los-test'
   | 'link'
 
+export type EditorWorld = {
+  scene: T.Scene
+  raycastGround: (clientX: number, clientY: number, planeY?: number) => Vec3 | null
+  setHoverInterceptor: (fn: ((ev: PointerEvent, worldPos: Vec3 | null) => void) | null) => void
+  setClickInterceptor: (
+    fn: ((ev: PointerEvent, worldPos: Vec3 | null, pickedId: string) => boolean) | null,
+  ) => void
+  setViewMode?: (mode: ViewLayerMode) => void
+}
+
 export type EditorHost = {
   getLevel: () => BlockLevel
   setLevel: (next: BlockLevel) => void
-  getSim: () => BlockSimulation
-  world: BlockWorld
+  getSim: () => GameSimulation
+  world: EditorWorld
   onEnterPlaytest: (level: BlockLevel) => void
   onExitPlaytest: () => void
   isPlaytesting: () => boolean
@@ -38,9 +49,11 @@ export type EditorHost = {
 
 export function attachLevelEditor(host: EditorHost) {
   document.body.classList.add('editor-mode')
+  const isManor = host.getLevel().level === 'manor-gala'
 
   let tool: EditorTool = 'select'
   let snapStep = 0.5
+  let editFloor: 0 | 2 = 0
   let propTemplate = 'barrel'
   let edgeObstacleTag = ''
   let linkFrom = ''
@@ -63,8 +76,11 @@ export function attachLevelEditor(host: EditorHost) {
   snapCursor.visible = false
   host.world.scene.add(snapCursor)
 
+  const editY = () => (isManor && editFloor === 2 ? 4.2 : 0)
   const snap = (v: number) => Math.round(v / snapStep) * snapStep
-  const snapPos = (p: Vec3): Vec3 => [snap(p[0]), 0, snap(p[2])]
+  const snapPos = (p: Vec3): Vec3 => [snap(p[0]), editY(), snap(p[2])]
+  const pickPos = (ev: PointerEvent, fallback: Vec3 | null): Vec3 | null =>
+    isManor ? host.world.raycastGround(ev.clientX, ev.clientY, editY()) : fallback
 
   function clearOverlay() {
     while (overlayGroup.children.length) {
@@ -121,42 +137,47 @@ export function attachLevelEditor(host: EditorHost) {
     const issues = diagnoseBlockLevel(level)
     const isolatedSet = new Set(issues.filter((i) => i.code === 'isolated').map((i) => i.target))
 
-    // 1. Zones (semi-transparent hazard/trigger wireframes)
+    // 1. Zones (semi-transparent hazard/trigger wireframes at true floor elevation)
     for (const z of level.zones) {
-      addWireBox(z.x, 0.35, z.z, z.w, 0.7, z.d, 0xffbe3b, 0.14)
+      const zy = z.floor === 2 ? 4.2 : 0
+      addWireBox(z.x, zy + 0.35, z.z, z.w, 0.7, z.d, 0xffbe3b, 0.14)
     }
 
     // 2. Sight Blockers (semi-transparent occlusion wireframes)
     for (const b of level.blockers) {
+      if (b.id.startsWith('SLAB_')) continue
       const w = b.maxX - b.minX
       const d = b.maxZ - b.minZ
-      const h = b.maxY ?? 2.8
-      addWireBox((b.minX + b.maxX) / 2, h / 2, (b.minZ + b.maxZ) / 2, w, h, d, 0x94a3b8, 0.18)
+      const minY = b.minY ?? 0
+      const maxY = b.maxY ?? 2.8
+      const h = Math.max(0.2, maxY - minY)
+      addWireBox((b.minX + b.maxX) / 2, minY + h / 2, (b.minZ + b.maxZ) / 2, w, h, d, 0x94a3b8, 0.16)
     }
 
     // 3. Primitive Props direction arrows / fall zones / noise radii
     for (const p of level.primitives ?? []) {
+      const py = p.pos[1] ?? 0
       if (p.kind === 'rolling' && p.rolling) {
         addArrow(p.pos, p.rolling.dir[0], p.rolling.dir[1], Math.min(4.5, p.rolling.maxDist), 0xff5a36)
       } else if (p.kind === 'domino' && p.domino) {
-        addWireBox(p.domino.fallX, 0.25, p.domino.fallZ, p.domino.fallW, 0.5, p.domino.fallD, 0xf97316, 0.22)
+        addWireBox(p.domino.fallX, py + 0.25, p.domino.fallZ, p.domino.fallW, 0.5, p.domino.fallD, 0xf97316, 0.22)
         addArrow(p.pos, p.domino.fallX - p.pos[0], p.domino.fallZ - p.pos[2], 1.6, 0xf97316)
       } else if (p.kind === 'surface' && p.surface) {
         const col = p.surface.tags.includes('ice') ? 0x6ceeff : p.surface.explosive ? 0xff4d4d : 0xf59e0b
-        addWireBox(p.pos[0], 0.12, p.pos[2], p.surface.w, 0.24, p.surface.d, col, 0.2)
+        addWireBox(p.pos[0], py + 0.12, p.pos[2], p.surface.w, 0.24, p.surface.d, col, 0.2)
       } else if (p.kind === 'noise' && p.noise) {
         const ring = new T.Mesh(
           new T.RingGeometry(p.noise.radius - 0.12, p.noise.radius, 36).rotateX(-Math.PI / 2),
           new T.MeshBasicMaterial({ color: 0xffd166, side: T.DoubleSide, transparent: true, opacity: 0.55 }),
         )
-        ring.position.set(p.pos[0], 0.1, p.pos[2])
+        ring.position.set(p.pos[0], py + 0.1, p.pos[2])
         overlayGroup.add(ring)
       }
     }
 
     // 4. Bonus Prop Slots (purple wireframe diamonds)
     for (const s of level.propSlots ?? []) {
-      addWireBox(s.pos[0], 0.45, s.pos[2], 0.9, 0.9, 0.9, 0xc084fc, 0.24)
+      addWireBox(s.pos[0], (s.pos[1] ?? 0) + 0.45, s.pos[2], 0.9, 0.9, 0.9, 0xc084fc, 0.24)
       if (s.dir) addArrow(s.pos, s.dir[0], s.dir[1], 1.6, 0xc084fc)
     }
 
@@ -199,7 +220,7 @@ export function attachLevelEditor(host: EditorHost) {
         new T.SphereGeometry(0.26, 10, 10),
         new T.MeshBasicMaterial({ color: 0x22c55e }),
       )
-      mA.position.set(losPointA[0], 1.35, losPointA[2])
+      mA.position.set(losPointA[0], losPointA[1] + 1.35, losPointA[2])
       overlayGroup.add(mA)
     }
     if (losPointA && losPointB && losResult) {
@@ -208,11 +229,11 @@ export function attachLevelEditor(host: EditorHost) {
         new T.SphereGeometry(0.26, 10, 10),
         new T.MeshBasicMaterial({ color }),
       )
-      mB.position.set(losPointB[0], 1.35, losPointB[2])
+      mB.position.set(losPointB[0], losPointB[1] + 1.35, losPointB[2])
       const rayLine = new T.Line(
         new T.BufferGeometry().setFromPoints([
-          new T.Vector3(losPointA[0], 1.35, losPointA[2]),
-          new T.Vector3(losPointB[0], 1.35, losPointB[2]),
+          new T.Vector3(losPointA[0], losPointA[1] + 1.35, losPointA[2]),
+          new T.Vector3(losPointB[0], losPointB[1] + 1.35, losPointB[2]),
         ]),
         new T.LineBasicMaterial({ color }),
       )
@@ -228,7 +249,10 @@ export function attachLevelEditor(host: EditorHost) {
   function runBaselineCheck(b: RegressionBaseline): { pass: boolean; detail: string } {
     try {
       const level = structuredClone(host.getLevel())
-      const s = new BlockSimulation(level, { seed: b.seed, mode: b.mode })
+      const s: GameSimulation =
+        level.level === 'manor-gala'
+          ? new ManorSimulation(level, { seed: b.seed, mode: b.mode })
+          : new BlockSimulation(level, { seed: b.seed, mode: b.mode })
       let idx = 0
       const maxTicks = Math.max(3200, b.expected.finishTick + 200)
       while (!s.rank && s.next <= maxTicks) {
@@ -289,6 +313,17 @@ export function attachLevelEditor(host: EditorHost) {
             <option value="1" ${snapStep === 1 ? 'selected' : ''}>1.0 m</option>
           </select>
         </div>
+        ${
+          isManor
+            ? `<div class="ed-row">
+                 <span>编辑楼层</span>
+                 <select id="ed-floor">
+                   <option value="0" ${editFloor === 0 ? 'selected' : ''}>1F 宴会厅 / 外景 (y=0)</option>
+                   <option value="2" ${editFloor === 2 ? 'selected' : ''}>2F 观礼回廊 (y=4.2)</option>
+                 </select>
+               </div>`
+            : ''
+        }
         <div class="ed-tools">
           ${(
             [
@@ -419,6 +454,16 @@ export function attachLevelEditor(host: EditorHost) {
     const snapSel = dock.querySelector<HTMLSelectElement>('#ed-snap')
     if (snapSel) snapSel.onchange = () => (snapStep = Number(snapSel.value))
 
+    const floorSel = dock.querySelector<HTMLSelectElement>('#ed-floor')
+    if (floorSel) {
+      floorSel.onchange = () => {
+        editFloor = floorSel.value === '2' ? 2 : 0
+        host.world.setViewMode?.(editFloor === 2 ? '2f' : '1f')
+        statusMsg = `当前编辑楼层：${editFloor === 2 ? '2F 观礼回廊 (y=4.2)' : '1F 宴会厅 / 外景 (y=0)'}`
+        renderDock()
+      }
+    }
+
     const propSel = dock.querySelector<HTMLSelectElement>('#ed-prop-tpl')
     if (propSel) propSel.onchange = () => (propTemplate = propSel.value)
 
@@ -506,7 +551,9 @@ export function attachLevelEditor(host: EditorHost) {
         const file = fileInput.files?.[0]
         if (!file) return
         try {
-          const parsed = validateBlockLevel(JSON.parse(await file.text()) as BlockLevel)
+          const raw = JSON.parse(await file.text()) as BlockLevel
+          const parsed =
+            raw.level === 'manor-gala' ? validateManorLevel(raw) : validateBlockLevel(raw)
           host.setLevel(parsed)
           statusMsg = `已成功导入关卡：${parsed.name}（${parsed.nodes.length} 路点）`
         } catch (e) {
@@ -520,23 +567,24 @@ export function attachLevelEditor(host: EditorHost) {
     const exitBtn = dock.querySelector<HTMLButtonElement>('#ed-exit')
     if (exitBtn) {
       exitBtn.onclick = () => {
-        location.search = ''
+        location.search = isManor ? '?level=manor' : '?level=block'
       }
     }
   }
 
   // ---- Wire Canvas Hover & Click Interceptors in Edit Mode ----
-  host.world.setHoverInterceptor((_ev, worldPos) => {
-    if (host.isPlaytesting() || !worldPos) {
+  host.world.setHoverInterceptor((ev, worldPos) => {
+    const picked = pickPos(ev, worldPos)
+    if (host.isPlaytesting() || !picked) {
       snapCursor.visible = false
       return
     }
-    const sp = snapPos(worldPos)
-    snapCursor.position.set(sp[0], 0.08, sp[2])
+    const sp = snapPos(picked)
+    snapCursor.position.set(sp[0], sp[1] + 0.08, sp[2])
     snapCursor.visible = tool !== 'select'
   })
 
-  host.world.setClickInterceptor((_ev, worldPos, pickedId) => {
+  host.world.setClickInterceptor((ev, worldPos, pickedId) => {
     if (host.isPlaytesting()) return false
     if (tool === 'select') {
       if (pickedId) {
@@ -545,8 +593,9 @@ export function attachLevelEditor(host: EditorHost) {
       }
       return false
     }
-    if (!worldPos) return true
-    const sp = snapPos(worldPos)
+    const picked = pickPos(ev, worldPos)
+    if (!picked) return true
+    const sp = snapPos(picked)
     const level = structuredClone(host.getLevel())
 
     if (tool === 'place-blocker') {
@@ -557,15 +606,30 @@ export function attachLevelEditor(host: EditorHost) {
         maxX: sp[0] + 1,
         minZ: sp[2] - 0.5,
         maxZ: sp[2] + 0.5,
-        maxY: 2.6,
+        minY: sp[1],
+        maxY: sp[1] + 2.6,
       })
       host.setLevel(level)
-      statusMsg = `已放置遮挡体 ${id} @ (${sp[0]}, ${sp[2]})`
+      statusMsg = `已放置遮挡体 ${id} @ (${sp[0]}, ${sp[1]}, ${sp[2]})`
     } else if (tool === 'place-zone') {
       const id = `Z_CUSTOM_${level.zones.length + 1}`
-      level.zones.push({ id, name: `自定义区域 ${level.zones.length + 1}`, x: sp[0], z: sp[2], w: 2.6, d: 2.6 })
+      level.zones.push({
+        id,
+        name: `自定义区域 ${level.zones.length + 1}`,
+        x: sp[0],
+        z: sp[2],
+        w: 2.6,
+        d: 2.6,
+        ...(isManor
+          ? {
+              floor: editFloor === 2 ? 2 : Math.abs(sp[0]) <= 16 && sp[2] < 2 ? 1 : 0,
+              minY: editFloor === 2 ? 3.5 : -1,
+              maxY: editFloor === 2 ? 6 : 2,
+            }
+          : {}),
+      })
       host.setLevel(level)
-      statusMsg = `已放置区域 ${id} @ (${sp[0]}, ${sp[2]})`
+      statusMsg = `已放置区域 ${id} @ (${sp[0]}, ${sp[1]}, ${sp[2]})`
     } else if (tool === 'place-prop') {
       const graph = buildNavGraph(level.nodes, level.edges, level.blockers)
       const lureNode = nearestNode(graph, sp)
@@ -579,7 +643,7 @@ export function attachLevelEditor(host: EditorHost) {
       })
       level.primitives = [...(level.primitives ?? []), prop]
       host.setLevel(level)
-      statusMsg = `已放置 ${prop.name} (${prop.id}) @ (${sp[0]}, ${sp[2]})`
+      statusMsg = `已放置 ${prop.name} (${prop.id}) @ (${sp[0]}, ${sp[1]}, ${sp[2]})`
     } else if (tool === 'place-slot') {
       const graph = buildNavGraph(level.nodes, level.edges, level.blockers)
       const lureNode = nearestNode(graph, sp)
@@ -601,15 +665,15 @@ export function attachLevelEditor(host: EditorHost) {
         },
       ]
       host.setLevel(level)
-      statusMsg = `已放置随机槽位 ${id} @ (${sp[0]}, ${sp[2]})`
+      statusMsg = `已放置随机槽位 ${id} @ (${sp[0]}, ${sp[1]}, ${sp[2]})`
     } else if (tool === 'nav-node') {
       const id = `N_ED_${level.nodes.length + 1}`
       level.nodes.push({ id, pos: sp })
       host.setLevel(level)
-      statusMsg = `已新增路点 ${id} @ (${sp[0]}, ${sp[2]})（当前孤立，请用“连边/路障”连接）`
+      statusMsg = `已新增路点 ${id} @ (${sp[0]}, ${sp[1]}, ${sp[2]})（当前孤立，请用“连边/路障”连接）`
     } else if (tool === 'nav-edge') {
       const graph = buildNavGraph(level.nodes, level.edges, level.blockers)
-      const clicked = nearestNode(graph, worldPos)
+      const clicked = nearestNode(graph, picked)
       if (!edgeFrom) {
         edgeFrom = clicked
         statusMsg = `连边起点：${clicked}，请点击终点路点`

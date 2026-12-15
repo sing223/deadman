@@ -1,5 +1,5 @@
 import { buildNavGraph, dist3, findPath, nearestNode, type NavGraph, type Vec3 } from './nav.ts'
-import type { RunMode } from './primitives.ts'
+import type { RegressionBaseline, RunMode } from './primitives.ts'
 import type {
   GameSimulation,
   GameModel,
@@ -52,6 +52,9 @@ export function validateLevel(level: GameLevel): GameLevel {
     if (!zoneIds.has(d.zone) || !nonNegInt(d.prepare) || !nonNegInt(d.cooldown))
       err(`devices.${d.id}.params`)
     devIds.add(d.id)
+  }
+  for (const p of level.primitives ?? []) {
+    if (p.id) devIds.add(p.id)
   }
   for (const d of level.devices) {
     if (d.requires && !devIds.has(d.requires)) err(`devices.${d.id}.requires`)
@@ -615,6 +618,23 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
     else if (a.investigate) a.activity = 'interact'
     else if (a.pathCursor < a.path.length) a.activity = 'idle'
     else a.activity = a.def.schedule[a.scheduleIndex].activity ?? 'idle'
+  }
+
+  /** Export current simulation run as a reproducible regression baseline (ADR-003). */
+  exportBaseline(name = '录制通关路线'): RegressionBaseline {
+    return {
+      id: `baseline-${this.seed}-${Date.now()}`,
+      name,
+      seed: this.seed,
+      mode: this.mode,
+      commands: structuredClone(this.inputs),
+      expected: {
+        finishTick: this.last,
+        rank: this.rank,
+        casualties: this.casualties,
+        deaths: this.events.filter((e) => e.kind === 'death').map((e) => e.source),
+      },
+    }
   }
 }
 

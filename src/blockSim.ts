@@ -5,7 +5,6 @@ import {
   resolvePropSlots,
   type PrimitivePropDef,
   type SurfaceTag,
-  type RegressionBaseline,
 } from './primitives.ts'
 import {
   SimulationCore,
@@ -858,23 +857,6 @@ export class BlockSimulation extends SimulationCore<ModelArchetype> {
     // Expire visual noise waves
     for (let i = this.noiseWaves.length - 1; i >= 0; i--) {
       if (this.noiseWaves[i].expiresAt < t) this.noiseWaves.splice(i, 1)
-    }
-  }
-
-  /** Export current simulation run as a reproducible regression baseline (ADR-003 / record:m2 contract). */
-  exportBaseline(name = '录制通关路线'): RegressionBaseline {
-    return {
-      id: `baseline-${this.seed}-${Date.now()}`,
-      name,
-      seed: this.seed,
-      mode: this.mode,
-      commands: structuredClone(this.inputs),
-      expected: {
-        finishTick: this.last,
-        rank: this.rank,
-        casualties: this.casualties,
-        deaths: this.events.filter((e) => e.kind === 'death').map((e) => e.source),
-      },
     }
   }
 

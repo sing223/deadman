@@ -1,8 +1,10 @@
 import data from './manor.json' with { type: 'json' }
-import { dist3, findPath, hasLineOfSight, type Vec3 } from './nav.ts'
+import { dist2, dist3, findPath, hasLineOfSight, type Vec3 } from './nav.ts'
+import { resolvePropSlots, type PrimitivePropDef, type SurfaceTag } from './primitives.ts'
 import { deathLabel, HZ, rankTitle, SimulationCore, validateLevel } from './simCore.ts'
 import type {
   DeathType,
+  DeviceDef,
   GameActorState as Actor,
   GameDeviceRuntime as Device,
   GameLevel,
@@ -54,7 +56,7 @@ export function validateManorLevel(level: ManorLevel): ManorLevel {
     if (
       !floor(d.floor) ||
       !validPoint(d.pos) ||
-      d.pos[1] !== (d.floor === 2 ? 4.2 : 0) ||
+      (d.floor === 2 ? d.pos[1] < 4.2 || d.pos[1] > 8 : d.pos[1] !== 0) ||
       (d.duration !== undefined && (!Number.isSafeInteger(d.duration) || d.duration <= 0))
     )
       fail('devices.' + d.id)
@@ -104,7 +106,50 @@ const sandbox = new Set([
   'sprinkler',
 ])
 
+export type ManorRolling = {
+  id: string
+  pos: Vec3
+  dir: [number, number]
+  speed: number
+  radius: number
+  maxDist: number
+  traveled: number
+  active: boolean
+  lethal: boolean
+  spin: number
+  eventId: number
+  hitActors: Set<string>
+}
+export type ManorSurface = {
+  id: string
+  x: number
+  y: number
+  z: number
+  w: number
+  d: number
+  tags: Set<SurfaceTag>
+  expiresAt: number
+  sourceEventId: number
+}
+export type ManorDomino = {
+  id: string
+  fallen: boolean
+  fallenAt: number
+  fallX: number
+  fallZ: number
+  fallW: number
+  fallD: number
+  obstacleId: string
+  eventId: number
+}
+export type ManorNoiseWave = { id: number; pos: Vec3; radius: number; tick: number; expiresAt: number }
+
 export class ManorSimulation extends SimulationCore<GameModel> {
+  readonly primitiveDefs: PrimitivePropDef[] = []
+  readonly rollingProps = new Map<string, ManorRolling>()
+  readonly surfaces: ManorSurface[] = []
+  readonly dominoes = new Map<string, ManorDomino>()
+  readonly noiseWaves: ManorNoiseWave[] = []
   readonly rollingHeads: RollingHeadState[] = []
   readonly wetZones = new Map<string, number>()
   readonly faults = new Set<string>()
@@ -147,6 +192,63 @@ export class ManorSimulation extends SimulationCore<GameModel> {
 
   constructor(level: ManorLevel = createManorLevel(), options: RunOptions = {}) {
     super(validateManorLevel(level), options)
+    const spawned = [
+      ...(this.level.primitives ?? []),
+      ...resolvePropSlots(this.level.propSlots, this.seed, this.mode),
+    ]
+    const defaultZone = this.level.zones[0]?.id ?? 'Z_STAGE'
+    for (const p of spawned) {
+      if (this.devices.has(p.id)) continue
+      this.primitiveDefs.push(p)
+      const def: DeviceDef = {
+        id: p.id,
+        name: p.name,
+        zone: p.zone && this.zones.has(p.zone) ? p.zone : defaultZone,
+        pos: [...p.pos] as Vec3,
+        floor: p.pos[1] >= 3 ? 2 : Math.abs(p.pos[0]) <= 16 && p.pos[2] < 2 ? 1 : 0,
+        prepare: p.prepare,
+        consumable: p.consumable,
+        cooldown: p.cooldown,
+        description: p.description,
+        primitive: p,
+      }
+      this.devices.set(p.id, {
+        def,
+        used: false,
+        cooldownUntil: 0,
+        activeUntil: -1,
+        toggled: false,
+      })
+      if (p.kind === 'rolling' && p.rolling) {
+        const len = Math.hypot(p.rolling.dir[0], p.rolling.dir[1]) || 1
+        this.rollingProps.set(p.id, {
+          id: p.id,
+          pos: [...p.pos] as Vec3,
+          dir: [p.rolling.dir[0] / len, p.rolling.dir[1] / len],
+          speed: p.rolling.speed,
+          radius: p.rolling.radius,
+          maxDist: p.rolling.maxDist,
+          traveled: 0,
+          active: false,
+          lethal: p.rolling.lethal,
+          spin: 0,
+          eventId: 0,
+          hitActors: new Set(),
+        })
+      } else if (p.kind === 'domino' && p.domino) {
+        this.dominoes.set(p.id, {
+          id: p.id,
+          fallen: false,
+          fallenAt: -1,
+          fallX: p.domino.fallX,
+          fallZ: p.domino.fallZ,
+          fallW: p.domino.fallW,
+          fallD: p.domino.fallD,
+          obstacleId: p.domino.obstacleId,
+          eventId: 0,
+        })
+      }
+    }
     for (const a of level.actors) this.addActor(a, a.model ?? 'passer')
   }
 
@@ -357,6 +459,128 @@ export class ManorSimulation extends SimulationCore<GameModel> {
         this.truckSweepStart = this.next
         this.truckSweepUntil = d.activeUntil
         break
+      default:
+        if (d.def.primitive) this.resolvePrimitive(d, ev)
+        break
+    }
+  }
+
+  private resolvePrimitive(d: Device, ev: number) {
+    const p = d.def.primitive!
+    const t = this.next
+    if (p.kind === 'rolling' && p.rolling) {
+      const r = this.rollingProps.get(p.id)
+      if (r) {
+        r.active = true
+        r.eventId = ev
+        d.activeUntil = t + Math.ceil((r.maxDist / Math.max(0.5, r.speed)) * HZ)
+      }
+    } else if (p.kind === 'surface' && p.surface) {
+      const s = p.surface
+      d.activeUntil = t + s.duration
+      const patch: ManorSurface = {
+        id: `${p.id}_${t}`,
+        x: p.pos[0],
+        y: p.pos[1],
+        z: p.pos[2],
+        w: s.w,
+        d: s.d,
+        tags: new Set(s.tags),
+        expiresAt: t + s.duration,
+        sourceEventId: ev,
+      }
+      this.surfaces.push(patch)
+      if (s.explosive) {
+        const victims = this.actorList.filter(
+          (a) =>
+            !this.dead.has(a.def.id) &&
+            Math.abs(a.pos[1] - patch.y) < 1.5 &&
+            Math.abs(a.pos[0] - patch.x) <= patch.w / 2 &&
+            Math.abs(a.pos[2] - patch.z) <= patch.d / 2,
+        )
+        if (victims.length) {
+          this.strike(d.def.zone, 'explode', p.id, [ev], victims, { sourcePos: [...p.pos] })
+        }
+      }
+    } else if (p.kind === 'domino' && p.domino) {
+      const dom = this.dominoes.get(p.id)
+      const dm = p.domino
+      if (dom) {
+        dom.fallen = true
+        dom.fallenAt = t
+        dom.eventId = ev
+      }
+      this.publicObstacles.add(dm.obstacleId)
+      const victims = this.actorList.filter(
+        (a) =>
+          !this.dead.has(a.def.id) &&
+          Math.abs(a.pos[1] - p.pos[1]) < 1.5 &&
+          Math.abs(a.pos[0] - dm.fallX) <= dm.fallW / 2 &&
+          Math.abs(a.pos[2] - dm.fallZ) <= dm.fallD / 2,
+      )
+      if (victims.length) this.strike(d.def.zone, 'crush', p.id, [ev], victims)
+    } else if (p.kind === 'noise' && p.noise) {
+      const ns = p.noise
+      this.noiseWaves.push({ id: ev, pos: [...p.pos], radius: ns.radius, tick: t, expiresAt: t + 45 })
+      if (this.graph.nodes.has(ns.lureNode)) {
+        for (const a of this.actorList) {
+          if (a.death || a.priority !== 'P4' || a.slip) continue
+          if (Math.abs(a.pos[1] - p.pos[1]) < 1.8 && dist2(a.pos, p.pos) <= ns.radius) {
+            if (this.assignPathTo(a, ns.lureNode)) {
+              a.priority = 'P3'
+              a.intentLabel = '调查声响'
+              a.rerouteReason = '被声响吸引前往调查'
+              a.investigate = { node: ns.lureNode, dwellLeft: ns.dwell, arrived: false, clueId: ev }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private stepPrimitives() {
+    const t = this.next
+    for (const r of this.rollingProps.values()) {
+      if (!r.active) continue
+      const stepDist = r.speed / HZ
+      const nx = r.pos[0] + r.dir[0] * stepDist
+      const nz = r.pos[2] + r.dir[1] * stepDist
+      const hitWall =
+        nx < this.level.bounds.minX + 0.5 ||
+        nx > this.level.bounds.maxX - 0.5 ||
+        nz < this.level.bounds.minZ + 0.5 ||
+        nz > this.level.bounds.maxZ - 0.5 ||
+        this.level.blockers.some(
+          (b) =>
+            r.pos[1] + 0.6 >= (b.minY ?? 0) &&
+            r.pos[1] <= (b.maxY ?? Infinity) &&
+            nx >= b.minX - r.radius &&
+            nx <= b.maxX + r.radius &&
+            nz >= b.minZ - r.radius &&
+            nz <= b.maxZ + r.radius,
+        )
+      if (hitWall) {
+        r.active = false
+        continue
+      }
+      r.pos[0] = nx
+      r.pos[2] = nz
+      r.traveled += stepDist
+      r.spin += stepDist / Math.max(0.25, r.radius)
+      for (const a of this.actorList) {
+        if (a.death || r.hitActors.has(a.def.id)) continue
+        if (Math.abs(a.pos[1] - r.pos[1]) < 1.5 && dist2(a.pos, r.pos) <= r.radius + 0.45) {
+          r.hitActors.add(a.def.id)
+          if (r.lethal) this.strike(this.devices.get(r.id)!.def.zone, 'crush', r.id, [r.eventId], [a])
+        }
+      }
+      if (r.traveled >= r.maxDist) r.active = false
+    }
+    for (let i = this.surfaces.length - 1; i >= 0; i--) {
+      if (this.surfaces[i].expiresAt < t) this.surfaces.splice(i, 1)
+    }
+    for (let i = this.noiseWaves.length - 1; i >= 0; i--) {
+      if (this.noiseWaves[i].expiresAt < t) this.noiseWaves.splice(i, 1)
     }
   }
 
@@ -391,6 +615,12 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     } else if (a.job) {
       a.job.arrived = true
       if (--a.job.dwellLeft <= 0) this.finishJob(a)
+    } else if (a.investigate) {
+      a.investigate.arrived = true
+      if (--a.investigate.dwellLeft <= 0) {
+        a.investigate = undefined
+        this.resume(a)
+      }
     } else if (--a.dwellLeft <= 0) this.advanceSchedule(a)
   }
 
@@ -518,6 +748,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       )
       this.strike('Z_GATE_ROAD', 'crush', 'GATE_OVERRIDE', [this.activation('GATE_OVERRIDE')!], victims)
     } else car.prevX = car.x = -12
+    if (this.primitiveDefs.length) this.stepPrimitives()
   }
 
   private commit() {
@@ -557,7 +788,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
           eventId: rolling,
           from: [...from],
           pos: [...from],
-          to: [-6.5, 0, -7.2],
+          to: [-9.2, 0, -7.2],
           startTick: this.next,
           duration: 120,
           expiresAt: this.next + 120,
@@ -632,7 +863,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       if (!a.panic) continue
       for (const id of carts) {
         const d = this.devices.get(id)!
-        if (!d.used && dist3(a.pos, d.def.pos) <= 1.35) this.tip(d, a.panic.causeEventId, a)
+        if (!d.used && dist3(a.pos, d.def.pos) <= 1.55) this.tip(d, a.panic.causeEventId, a)
       }
     }
   }

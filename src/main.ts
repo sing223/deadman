@@ -374,6 +374,7 @@ function startCafeMode(isLab: boolean) {
       <label>路人日程<select id="schedule"><option>基准 · 3.2 秒离区</option><option>变体 · 3.6 秒离区</option></select></label>
       <small>切换日程将从第 0 步重新开始。</small>` +
         button('save', '保存', true) +
+        button('manorLink', '进入庄园夜宴（新关卡）') +
         button('blockLink', '进入 M2 完整街区') +
         button('labLink', '进入 13 人压力测试'),
     )
@@ -387,6 +388,9 @@ function startCafeMode(isLab: boolean) {
     quality.selectedIndex = Number(scene.quality.simple)
     fill(scene.quality)
     quality.onchange = () => fill(preset(!!quality.selectedIndex))
+    on('manorLink', () => {
+      location.search = '?level=manor'
+    })
     on('blockLink', () => {
       location.search = '?level=block'
     })

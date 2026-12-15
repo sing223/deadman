@@ -291,4 +291,5 @@ export interface GameSimulation {
   getIntentPath(actorId: string): Vec3[]
   insideZone(actorId: string, zoneId: string): boolean
   deviceUnavailable(id: DeviceId, checkRequires?: boolean): string
+  exportBaseline(name?: string): RegressionBaseline
 }

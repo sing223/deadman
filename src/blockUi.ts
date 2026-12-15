@@ -222,7 +222,7 @@ export function startGameMode(mode: 'manor' | 'block') {
       : '消灭全部 3 名目标，编排连锁意外并控制附带伤亡'
 
   const search = new URLSearchParams(location.search)
-  const editorMode = !isManor && search.get('editor') === '1'
+  const editorMode = search.get('editor') === '1'
   let activeLevel: BlockLevel = isManor ? createManorLevel() : createBlockLevel()
   let runMode: RunMode = isManor
     ? 'standard'
@@ -330,10 +330,11 @@ export function startGameMode(mode: 'manor' | 'block') {
   const modes: ViewLayerMode[] = ['auto', '1f', '2f', 'exterior']
   const qa = search.get('qa') === '1' ? '&qa=1' : ''
   const levelSwitcher = `<div class="level-switch">切换关卡
-     <a href="?level=manor${qa}" ${isManor ? 'aria-current="page"' : ''}>庄园夜宴</a>
-     <a href="?level=block${qa}" ${isManor ? '' : 'aria-current="page"'}>街角工地与咖啡馆</a></div>`
+     <a href="?level=manor${qa}" ${isManor && !editorMode ? 'aria-current="page"' : ''}>庄园夜宴</a>
+     <a href="?level=block${qa}" ${!isManor && !editorMode ? 'aria-current="page"' : ''}>街角工地与咖啡馆</a>
+     <a href="?level=${isManor ? 'manor' : 'block'}&editor=1${qa}" ${editorMode ? 'aria-current="page"' : ''}>关卡编辑器</a></div>`
+  document.querySelector('nav')!.insertAdjacentHTML('afterbegin', levelSwitcher)
   if (manor) {
-    document.querySelector('nav')!.insertAdjacentHTML('afterbegin', levelSwitcher)
     $('tools').insertAdjacentHTML(
       'afterbegin',
       `<div id="view-switcher" role="group" aria-label="楼层视图">
@@ -346,6 +347,10 @@ export function startGameMode(mode: 'manor' | 'block') {
     document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
       b.onclick = () => manor.setViewMode(b.dataset.view as ViewLayerMode)
     })
+    if (editorMode) {
+      manor.setZoom(0.86)
+      manor.setViewMode('2f')
+    }
   }
   let lastMode: ViewLayerMode | undefined
 
@@ -1023,8 +1028,13 @@ export function startGameMode(mode: 'manor' | 'block') {
     wasShot = shownResult = false
     notice = ''
     world.release()
-    if (sim instanceof BlockSimulation) world.syncPrimitives(sim)
+    if (manor && sim instanceof ManorSimulation) manor.syncPrimitives(sim)
+    else if (!('setViewMode' in world) && sim instanceof BlockSimulation) world.syncPrimitives(sim)
     world.resetCamera()
+    if (manor && editorMode && !playtesting) {
+      manor.setZoom(0.86)
+      manor.setViewMode('2f')
+    }
     dialog.close()
     hide()
     renderTargetBar()
@@ -1111,15 +1121,18 @@ export function startGameMode(mode: 'manor' | 'block') {
       <label id="seed-row" ${runMode === 'chaos' ? '' : 'hidden'}>关卡种子（整数，重试保留同局随机道具）
         <input id="run-seed" type="number" min="1" step="1" value="${runSeed}">
       </label>
+      </div>
       <hr>
       <label>切换场景
         <select id="scene-select">
-          <option value="block" selected>M2 街角工地与咖啡馆（完整街区）</option>
-          <option value="editor">内嵌关卡编辑器 (?editor=1)</option>
+          <option value="manor" ${isManor && !editorMode ? 'selected' : ''}>庄园夜宴（双层内外景新关卡）</option>
+          <option value="manor-editor" ${isManor && editorMode ? 'selected' : ''}>庄园夜宴 · 内嵌关卡编辑器</option>
+          <option value="block" ${!isManor && !editorMode ? 'selected' : ''}>M2 街角工地与咖啡馆（完整街区）</option>
+          <option value="block-editor" ${!isManor && editorMode ? 'selected' : ''}>街角工地 · 内嵌关卡编辑器</option>
           <option value="cafe">M1B 街角咖啡馆（灰盒回归）</option>
           <option value="lab">M1B 13 人压力测试</option>
         </select>
-      </label></div>` + btnHtml('save', '保存设置', true),
+      </label>` + btnHtml('save', '保存设置', true),
     )
     const modeSel = $('closeup-mode') as HTMLSelectElement
     const qualSel = $('quality') as HTMLSelectElement
@@ -1138,24 +1151,28 @@ export function startGameMode(mode: 'manor' | 'block') {
     runModeSel.onchange = () => {
       seedRow.hidden = runModeSel.value !== 'chaos'
     }
+    const currentScene = isManor
+      ? editorMode
+        ? 'manor-editor'
+        : 'manor'
+      : editorMode
+        ? 'block-editor'
+        : 'block'
     on('save', () => {
       for (const f of fields) world.quality[f] = ($(f) as HTMLInputElement).checked
       clock.closeUpMode = modeSel.value as CloseUpMode
       if (clock.closeUpMode === 'off') clock.skip()
+      if (sceneSel.value !== currentScene) {
+        if (sceneSel.value === 'manor') location.search = `?level=manor${qa}`
+        else if (sceneSel.value === 'manor-editor') location.search = `?level=manor&editor=1${qa}`
+        else if (sceneSel.value === 'block') location.search = `?level=block${qa}`
+        else if (sceneSel.value === 'block-editor') location.search = `?level=block&editor=1${qa}`
+        else if (sceneSel.value === 'cafe') location.search = '?level=cafe'
+        else if (sceneSel.value === 'lab') location.search = '?lab=1'
+        return
+      }
       if (isManor) {
         dialog.close()
-        return
-      }
-      if (sceneSel.value === 'editor') {
-        location.search = '?editor=1'
-        return
-      }
-      if (sceneSel.value === 'cafe') {
-        location.search = '?level=cafe'
-        return
-      }
-      if (sceneSel.value === 'lab') {
-        location.search = '?lab=1'
         return
       }
       const nextMode = runModeSel.value as RunMode
@@ -1377,21 +1394,19 @@ export function startGameMode(mode: 'manor' | 'block') {
     requestAnimationFrame(frame)
   }
 
-  // Mount embedded ?editor=1 toolchain sharing the exact Three.js renderer & simulator!
-  if (editorMode && !('setViewMode' in world)) {
+  // Mount embedded ?editor=1 toolchain sharing the exact Three.js renderer & simulator for BOTH Block and Manor!
+  if (editorMode) {
     attachLevelEditor({
       getLevel: () => activeLevel,
       setLevel: (next) => {
         activeLevel = structuredClone(next)
         if (!playtesting) {
-          sim = new BlockSimulation(activeLevel, { seed: runSeed, mode: runMode })
-          world.syncPrimitives(sim)
+          sim = newSimulation()
+          if (manor && sim instanceof ManorSimulation) manor.syncPrimitives(sim)
+          else if (!('setViewMode' in world) && sim instanceof BlockSimulation) world.syncPrimitives(sim)
         }
       },
-      getSim: () => {
-        if (!(sim instanceof BlockSimulation)) throw Error('编辑器仅支持街区')
-        return sim
-      },
+      getSim: () => sim,
       world,
       onEnterPlaytest: (level) => {
         playtesting = true

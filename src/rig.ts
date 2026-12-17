@@ -70,8 +70,8 @@ export function figure(model: ReturnType<typeof prototype>) {
     }
     moving = activity === 'walk'
     const swing = moving ? Math.sin(phase) : 0
-    nodes[0].position.y = 0.55 + 0.024 * Math.abs(swing)
-    nodes[0].rotation.y = 0.08 * swing
+    nodes[0].position.set(0, 0.55 + 0.024 * Math.abs(swing), 0)
+    nodes[0].rotation.set(0, 0.08 * swing, 0)
     nodes[1].rotation.set(moving ? 0.065 : 0, -0.17 * swing, 0, 'XYZ')
     nodes[2].rotation.set(-0.045, 0.09 * swing, 0)
     for (const i of [0, 1]) {
@@ -147,6 +147,31 @@ export function figure(model: ReturnType<typeof prototype>) {
       head.rotation.set(-0.04 - 0.15 * puff, 0.18 * puff, 0.05)
       right.rotation.set(-0.24 - 1.96 * puff, -0.32 * puff, 0.19 - 0.4 * puff)
       foreR.rotation.set(-0.6 + 0.35 * puff, 0, -0.34 * puff)
+    } else if (activity === 'sick') {
+      chest.rotation.x = 0.42 + 0.045 * beat
+      head.rotation.x = 0.24 + 0.04 * beat
+      left.rotation.set(-0.78 - 0.03 * beat, 0, 0)
+      right.rotation.copy(left.rotation)
+      foreL.rotation.z = 0.98
+      foreR.rotation.z = -0.98
+    } else if (activity === 'soiled') {
+      chest.rotation.set(0.13, -0.22 + 0.04 * beat, 0)
+      head.rotation.set(0.36, 0.14, -0.08)
+      left.rotation.set(-0.51, 0, -0.43)
+      foreL.rotation.set(-0.34, 0, 1)
+      right.rotation.set(-0.94 + 0.13 * beat, 0, 0)
+      foreR.rotation.set(-0.8 + 0.32 * beat, 0, -1.03)
+    } else if (activity === 'look_up') {
+      chest.rotation.set(-0.08, 0, 0.03 * beat)
+      head.rotation.set(-0.46 + 0.05 * beat, 0.12 * Math.cos(phase), 0)
+    } else if (activity === 'lean') {
+      hips.position.z = 0.1
+      chest.rotation.set(0.34, 0.04 * beat, 0)
+      head.rotation.set(-0.32 + 0.04 * beat, 0.22 + 0.06 * Math.cos(phase), 0)
+      left.rotation.set(-1.12, 0, 0.14)
+      right.rotation.set(-1.12, 0, -0.14)
+      foreL.rotation.set(-0.44, 0, 0)
+      foreR.rotation.set(-0.44, 0, 0)
     }
   }
   const actor = { group, nodes, pose, accessories }

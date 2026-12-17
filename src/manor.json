@@ -160,11 +160,68 @@
       "floor": 0,
       "minY": -1,
       "maxY": 2
+    },
+    {
+      "id": "Z_2F_TERRACE",
+      "name": "二层外挑观景露台",
+      "x": 0,
+      "z": 5.2,
+      "w": 12,
+      "d": 2.6,
+      "floor": 2,
+      "minY": 3.5,
+      "maxY": 6
+    },
+    {
+      "id": "Z_TERRACE_DROP",
+      "name": "正门红毯观景落点",
+      "x": 0,
+      "z": 6.3,
+      "w": 3.6,
+      "d": 1.4,
+      "floor": 0,
+      "minY": -1,
+      "maxY": 2
+    },
+    {
+      "id": "Z_FIREWORKS",
+      "name": "东南烟花发射坪",
+      "x": 24.5,
+      "z": 14.5,
+      "w": 6.4,
+      "d": 6.4,
+      "floor": 0,
+      "minY": -1,
+      "maxY": 2
+    },
+    {
+      "id": "Z_RESTROOM",
+      "name": "VIP 独立洗手间",
+      "x": -19,
+      "z": -10,
+      "w": 5,
+      "d": 4,
+      "floor": 1,
+      "minY": -1,
+      "maxY": 2
     }
   ],
   "blockers": [
     { "id": "NORTH", "minX": -16, "maxX": 16, "minZ": -26, "maxZ": -25.5, "minY": 0, "maxY": 8 },
-    { "id": "WEST", "minX": -16, "maxX": -15.5, "minZ": -26, "maxZ": 2, "minY": 0, "maxY": 8 },
+    { "id": "WEST_N", "minX": -16, "maxX": -15.5, "minZ": -26, "maxZ": -10.6, "minY": 0, "maxY": 8 },
+    { "id": "WEST_S", "minX": -16, "maxX": -15.5, "minZ": -8.6, "maxZ": 2, "minY": 0, "maxY": 8 },
+    {
+      "id": "WEST_UPPER",
+      "minX": -16,
+      "maxX": -15.5,
+      "minZ": -10.6,
+      "maxZ": -8.6,
+      "minY": 3.4,
+      "maxY": 8
+    },
+    { "id": "REST_N", "minX": -22, "maxX": -16, "minZ": -12.6, "maxZ": -12.2, "minY": 0, "maxY": 3.6 },
+    { "id": "REST_S", "minX": -22, "maxX": -16, "minZ": -7.8, "maxZ": -7.4, "minY": 0, "maxY": 3.6 },
+    { "id": "REST_W", "minX": -22, "maxX": -21.6, "minZ": -12.6, "maxZ": -7.4, "minY": 0, "maxY": 3.6 },
     { "id": "EAST", "minX": 15.5, "maxX": 16, "minZ": -26, "maxZ": 2, "minY": 0, "maxY": 8 },
     { "id": "ENTRY_W", "minX": -16, "maxX": -3, "minZ": 1.5, "maxZ": 2, "minY": 0, "maxY": 8 },
     { "id": "ENTRY_E", "minX": 3, "maxX": 16, "minZ": 1.5, "maxZ": 2, "minY": 0, "maxY": 8 },
@@ -211,6 +268,7 @@
       "maxY": 4.3
     },
     { "id": "SLAB_S", "minX": -15.5, "maxX": 15.5, "minZ": -2.5, "maxZ": 1.5, "minY": 3.9, "maxY": 4.3 },
+    { "id": "SLAB_TERRACE", "minX": -8, "maxX": 8, "minZ": 1.5, "maxZ": 6.5, "minY": 3.9, "maxY": 4.3 },
     {
       "id": "SLAB_W",
       "minX": -15.5,
@@ -241,8 +299,12 @@
     { "id": "N_PLAZA", "pos": [6.2, 0, 6.2] },
     { "id": "N_EAST_WALK", "pos": [14.2, 0, 6.2] },
     { "id": "N_EAST_S", "pos": [14.2, 0, 15.6] },
+    { "id": "N_SE_PATH", "pos": [14.2, 0, 16.3] },
+    { "id": "N_FIREWORKS_S", "pos": [22.8, 0, 16.3] },
+    { "id": "N_FIREWORKS", "pos": [22.8, 0, 14.5] },
     { "id": "N_ROSES", "pos": [14.2, 0, 11] },
     { "id": "N_GARDEN_ALARM", "pos": [18.5, 0, 11] },
+    { "id": "N_FIREWORK_VIEW", "pos": [0, 0, 6.6] },
     { "id": "N_ENTRY", "pos": [0, 0, 2.2] },
     { "id": "N_FOYER", "pos": [0, 0, -2.8] },
     { "id": "N_FOYER_W", "pos": [-4.6, 0, -3.2] },
@@ -258,9 +320,12 @@
     { "id": "N_E_REFUGE", "pos": [13.2, 0, -16] },
     { "id": "N_CART_W", "pos": [-6.8, 0, -6.4] },
     { "id": "N_W_HALL", "pos": [-10.4, 0, -8.2] },
+    { "id": "N_RESTROOM_DOOR", "pos": [-14.6, 0, -9.6] },
+    { "id": "N_RESTROOM", "pos": [-18.8, 0, -9.8] },
     { "id": "N_W_REFUGE", "pos": [-9.8, 0, -2.8] },
     { "id": "N_WEST_GLASS", "pos": [-9.5, 0, -11] },
     { "id": "N_BACKSTAGE", "pos": [-9.5, 0, -15] },
+    { "id": "N_PREP_CHAMPAGNE", "pos": [-9.2, 0, -23] },
     { "id": "N_BACKSTAGE_N", "pos": [-10.8, 0, -17.2] },
     { "id": "N_MAIN_BREAKER", "pos": [-13.5, 0, -17] },
     { "id": "N_WINE_SLIP", "pos": [-11, 0, -20.5], "hazardZone": "Z_WINE_SLIP" },
@@ -270,6 +335,8 @@
     { "id": "N_2F_W_STAIR", "pos": [-13.6, 4.2, 0.2] },
     { "id": "N_2F_W_NORTH", "pos": [-10.4, 4.2, -21.5] },
     { "id": "N_2F_W_SOUTH", "pos": [-10.2, 4.2, 0.2] },
+    { "id": "N_2F_S_CENTER", "pos": [0, 4.2, 0.2] },
+    { "id": "N_2F_TERRACE", "pos": [0, 4.2, 5.9] },
     { "id": "N_E_STAIR", "pos": [13.6, 0, -8.2] },
     { "id": "N_E_MID", "pos": [13.6, 2.1, -4] },
     { "id": "N_2F_E_STAIR", "pos": [13.6, 4.2, 0.2] },
@@ -286,7 +353,7 @@
     { "id": "N_P4", "pos": [10.4, 4.2, -18.5] },
     { "id": "N_P5", "pos": [-8.5, 0, 7.6] },
     { "id": "N_P6", "pos": [6.6, 0, 14.8] },
-    { "id": "N_P7", "pos": [2.2, 0, 4.8] },
+    { "id": "N_P7", "pos": [2.2, 0, 5.4] },
     { "id": "N_P8", "pos": [-3, 4.2, 0.2] },
     { "id": "N_P9", "pos": [15.4, 0, 12.6] }
   ],
@@ -306,7 +373,8 @@
     { "from": "N_FOUNTAIN_S", "to": "N_FOUNTAIN_E" },
     { "from": "N_FOUNTAIN_W", "to": "N_FOUNTAIN" },
     { "from": "N_FOUNTAIN_E", "to": "N_FOUNTAIN" },
-    { "from": "N_FOUNTAIN", "to": "N_ENTRY" },
+    { "from": "N_FOUNTAIN", "to": "N_FIREWORK_VIEW" },
+    { "from": "N_FIREWORK_VIEW", "to": "N_ENTRY" },
     { "from": "N_ENTRY", "to": "N_FOYER" },
     { "from": "N_FOYER", "to": "N_STAGE" },
     { "from": "N_FOUNTAIN_E", "to": "N_CONTROL_DOOR" },
@@ -317,15 +385,21 @@
     { "from": "N_EAST_WALK", "to": "N_ROSES" },
     { "from": "N_FOUNTAIN_S", "to": "N_EAST_S" },
     { "from": "N_EAST_S", "to": "N_ROSES" },
+    { "from": "N_EAST_S", "to": "N_SE_PATH" },
+    { "from": "N_SE_PATH", "to": "N_FIREWORKS_S" },
+    { "from": "N_FIREWORKS_S", "to": "N_FIREWORKS" },
     { "from": "N_ROSES", "to": "N_GARDEN_ALARM" },
     { "from": "N_FOYER", "to": "N_FOYER_W" },
     { "from": "N_FOYER_W", "to": "N_CART_W" },
     { "from": "N_CART_W", "to": "N_W_REFUGE" },
     { "from": "N_CART_W", "to": "N_W_HALL" },
     { "from": "N_W_HALL", "to": "N_W_STAIR" },
+    { "from": "N_W_HALL", "to": "N_RESTROOM_DOOR" },
+    { "from": "N_RESTROOM_DOOR", "to": "N_RESTROOM" },
     { "from": "N_W_HALL", "to": "N_WEST_GLASS" },
     { "from": "N_WEST_GLASS", "to": "N_BACKSTAGE" },
     { "from": "N_BACKSTAGE", "to": "N_BACKSTAGE_N" },
+    { "from": "N_BACKSTAGE", "to": "N_PREP_CHAMPAGNE" },
     { "from": "N_BACKSTAGE_N", "to": "N_MAIN_BREAKER" },
     { "from": "N_BACKSTAGE_N", "to": "N_WINE_SLIP" },
     { "from": "N_WINE_SLIP", "to": "N_ICE_SAW" },
@@ -355,7 +429,9 @@
     { "from": "N_2F_E_SOUTH", "to": "N_2F_E_STAIR" },
     { "from": "N_2F_E_STAIR", "to": "N_E_MID" },
     { "from": "N_E_MID", "to": "N_E_STAIR" },
-    { "from": "N_2F_W_SOUTH", "to": "N_2F_E_SOUTH" },
+    { "from": "N_2F_W_SOUTH", "to": "N_2F_S_CENTER" },
+    { "from": "N_2F_S_CENTER", "to": "N_2F_E_SOUTH" },
+    { "from": "N_2F_S_CENTER", "to": "N_2F_TERRACE" },
     { "from": "N_W1", "to": "N_CART_W" },
     { "from": "N_W2", "to": "N_CART_E" },
     { "from": "N_P1", "to": "N_CART_W" },
@@ -462,12 +538,12 @@
     },
     {
       "id": "WINE_SPILL",
-      "name": "后台红酒",
+      "name": "后台备餐水池",
       "zone": "Z_WINE_SLIP",
-      "pos": [-11, 0, -22.2],
+      "pos": [-11.8, 0, -23.9],
       "floor": 1,
       "prepare": 12,
-      "description": "打翻备餐酒桶倾泻湿滑红酒，令经过者踩滑冲向冰雕锯台。",
+      "description": "拧开后台备餐桌面洗手池放水溢出，地面湿滑令经过者踩滑冲向冰雕圆锯台。",
       "duration": 480,
       "consumable": true,
       "cooldown": 0
@@ -552,6 +628,64 @@
       "duration": 180,
       "consumable": false,
       "cooldown": 360
+    },
+    {
+      "id": "TERRACE_RAIL",
+      "name": "露台松动石栏",
+      "zone": "Z_2F_TERRACE",
+      "pos": [0, 4.2, 6.35],
+      "floor": 2,
+      "prepare": 12,
+      "description": "松开二层露台中央石栏固定栓，石栏坍塌令倚栏观景者坠落正门庭院；下方有人仰望时触发空中砸人双杀。",
+      "consumable": true,
+      "cooldown": 0
+    },
+    {
+      "id": "FIREWORKS_CONSOLE",
+      "name": "烟花控制台",
+      "zone": "Z_FIREWORKS",
+      "pos": [23.5, 0, 14.5],
+      "floor": 0,
+      "prepare": 12,
+      "description": "引燃东南角夜宴烟花，触发【烟花高潮期】：企业家登上二层大露台倚栏观礼，市长步出正门仰望，保安视野大幅缩小。",
+      "duration": 1500,
+      "consumable": true,
+      "cooldown": 0
+    },
+    {
+      "id": "EMETIC_VALVE",
+      "name": "桌面清洗剂",
+      "zone": "Z_WINE_SLIP",
+      "pos": [-9.6, 0, -23.9],
+      "floor": 1,
+      "prepare": 12,
+      "description": "推倒备餐桌面上的清洗剂瓶向侧边倾倒滴入香槟酒杯；香槟侍者将端给市长饮用，令其腹痛独自走入 VIP 洗手间。",
+      "consumable": true,
+      "cooldown": 0
+    },
+    {
+      "id": "RESTROOM_TRAP",
+      "name": "洗手池水阀",
+      "zone": "Z_RESTROOM",
+      "pos": [-18.8, 0, -11.4],
+      "floor": 1,
+      "prepare": 12,
+      "description": "拧开 VIP 洗手间洗手池放水溢出，地面湿滑令进入者滑倒撞向马桶撞晕并头浸马桶溺亡。",
+      "duration": 240,
+      "consumable": false,
+      "cooldown": 480
+    },
+    {
+      "id": "STAGE_CONSOLE",
+      "name": "舞台灯光音响台",
+      "zone": "Z_STAGE",
+      "pos": [5.8, 0, -20.2],
+      "floor": 1,
+      "prepare": 6,
+      "description": "位于红毯幕后：制造舞台灯光与音响故障，使正在或经过红毯 T 台的目标驻留重拍 6 秒，放大吊灯等时机窗口。",
+      "duration": 360,
+      "consumable": false,
+      "cooldown": 480
     }
   ],
   "links": [
@@ -563,7 +697,217 @@
     { "from": "CART_W", "to": "MAIN_BREAKER", "label": "香槟接线盒导电" },
     { "from": "CART_E", "to": "MAIN_BREAKER", "label": "喷淋接线盒导电" },
     { "from": "GATE_OIL", "to": "GAS_VALVE", "label": "改道西露台" },
-    { "from": "GAS_VALVE", "to": "GRILL_IGNITE", "label": "引燃燃气" }
+    { "from": "GAS_VALVE", "to": "GRILL_IGNITE", "label": "引燃燃气" },
+    { "from": "FIREWORKS_CONSOLE", "to": "TERRACE_RAIL", "label": "烟花双杀" },
+    { "from": "EMETIC_VALVE", "to": "RESTROOM_TRAP", "label": "腹痛孤立" },
+    { "from": "STAGE_CONSOLE", "to": "CHANDELIER_DROP", "label": "延留卡窗" },
+    { "from": "GARDEN_ALARM", "to": "GATE_OVERRIDE", "label": "二警撤离" }
+  ],
+  "phases": [
+    {
+      "id": "FIREWORKS",
+      "name": "烟花高潮期",
+      "description": "烟花照亮夜空，T2 登上正门二层大露台倚栏观礼，T1 步至正下方仰望，保安分神抬头",
+      "duration": 1500,
+      "losScale": 0.65,
+      "actors": {
+        "T2": {
+          "schedule": [
+            {
+              "node": "N_2F_TERRACE",
+              "dwell": 1200,
+              "label": "露台倚栏观烟花",
+              "activity": "lean",
+              "facePos": [1.8, 4.2, 14.3]
+            }
+          ],
+          "speedScale": 1.15,
+          "interruptCondition": true
+        },
+        "T1": {
+          "schedule": [
+            {
+              "node": "N_FIREWORK_VIEW",
+              "dwell": 1200,
+              "label": "门前仰望烟花",
+              "activity": "look_up",
+              "facePos": [25.3, 0, 14.3]
+            }
+          ],
+          "speedScale": 1.15,
+          "interruptCondition": true
+        },
+        "G1": {
+          "losScale": 0.45,
+          "schedule": [
+            {
+              "node": "N_STAGE_EDGE",
+              "dwell": 1200,
+              "label": "抬头看烟花",
+              "activity": "look_up",
+              "facePos": [25.3, 0, 14.3]
+            }
+          ]
+        },
+        "G2": {
+          "losScale": 0.45,
+          "schedule": [
+            {
+              "node": "N_PAVILION",
+              "dwell": 1200,
+              "label": "抬头看烟花",
+              "activity": "look_up",
+              "facePos": [25.3, 0, 14.3]
+            }
+          ]
+        },
+        "P5": {
+          "losScale": 0.45,
+          "schedule": [
+            { "node": "N_P5", "dwell": 1200, "label": "抬头看烟花", "activity": "look_up", "facePos": [25.3, 0, 14.3] }
+          ]
+        },
+        "P6": {
+          "losScale": 0.45,
+          "schedule": [
+            { "node": "N_P6", "dwell": 1200, "label": "抬头看烟花", "activity": "look_up", "facePos": [25.3, 0, 14.3] }
+          ]
+        },
+        "P7": {
+          "losScale": 0.45,
+          "schedule": [
+            { "node": "N_P7", "dwell": 1200, "label": "抬头看烟花", "activity": "look_up", "facePos": [25.3, 0, 14.3] }
+          ]
+        },
+        "P9": {
+          "losScale": 0.45,
+          "schedule": [
+            { "node": "N_P9", "dwell": 1200, "label": "抬头看烟花", "activity": "look_up", "facePos": [25.3, 0, 14.3] }
+          ]
+        }
+      }
+    },
+    {
+      "id": "VIP_EVAC",
+      "name": "VIP 紧急撤离期",
+      "description": "二次警报触发最高警戒，保安护送市长与企业家从正门撤向南侧贵宾车队",
+      "duration": 0,
+      "losScale": 1.15,
+      "actors": {
+        "T1": {
+          "speedScale": 1.25,
+          "interruptCondition": true,
+          "schedule": [
+            { "node": "N_DROP_OFF", "dwell": 120, "label": "紧急撤向贵宾车队" },
+            { "node": "N_GATE_CROSS", "dwell": 180, "label": "登车撤离" }
+          ]
+        },
+        "T2": {
+          "speedScale": 1.25,
+          "interruptCondition": true,
+          "schedule": [
+            { "node": "N_DROP_OFF", "dwell": 120, "label": "紧急撤向贵宾车队" },
+            { "node": "N_GATE_CROSS", "dwell": 180, "label": "登车撤离" }
+          ]
+        },
+        "G1": {
+          "priority": "P2",
+          "speedScale": 1.1,
+          "schedule": [{ "node": "N_FOUNTAIN_S", "dwell": 900, "label": "南门警戒护送" }]
+        },
+        "G2": {
+          "priority": "P2",
+          "speedScale": 1.1,
+          "schedule": [{ "node": "N_CONTROL_DOOR", "dwell": 900, "label": "花园外围警戒" }]
+        }
+      }
+    }
+  ],
+  "clues": [
+    {
+      "id": "W1_CHAMPAGNE",
+      "targetType": "actor",
+      "targetId": "W1",
+      "requiresNotUsed": "EMETIC_VALVE",
+      "text": "后台备餐台桌上摆着要端给市长的香槟杯，一旁就放着一瓶清洗剂。"
+    },
+    {
+      "id": "G1_ALARM",
+      "targetType": "actor",
+      "targetId": "G1",
+      "text": "花园警铃响一次我们去排查；要是再响第二次，就得立刻护送两位大人物从正门车道撤离。"
+    },
+    {
+      "id": "G2_GARDEN",
+      "targetType": "actor",
+      "targetId": "G2",
+      "text": "西花园吸烟亭燃气阀老化了，企业家偏偏爱在那儿抽雪茄；东南角还有套烟花控制台。"
+    },
+    {
+      "id": "E1_POWER",
+      "targetType": "actor",
+      "targetId": "E1",
+      "text": "后台总闸连着东西酒廊的地埋接线盒，外面水电控制室管着喷泉水泵和电路。"
+    },
+    {
+      "id": "C1_CART",
+      "targetType": "actor",
+      "targetId": "C1",
+      "text": "二层东观礼台服务位停着清洁车，正好对着中庭栏杆；喷泉一漫水我就得去拖。"
+    },
+    {
+      "id": "T1_SCHEDULE",
+      "targetType": "actor",
+      "targetId": "T1",
+      "text": "待会儿红毯致辞完上二楼观礼台举杯；要是外面放烟花，我得去正门红毯边上仰望。"
+    },
+    {
+      "id": "T1_FIREWORKS",
+      "targetType": "actor",
+      "targetId": "T1",
+      "phase": "FIREWORKS",
+      "text": "烟花真漂亮，正上方就是二楼大露台……"
+    },
+    {
+      "id": "T2_SCHEDULE",
+      "targetType": "actor",
+      "targetId": "T2",
+      "text": "真想放场烟花让我去正门二楼大露台上风光一下！平时倒是在西廊壁灯下和后台冰雕边转悠。"
+    },
+    {
+      "id": "FIREWORKS_DISTRACTION",
+      "targetType": "device",
+      "targetId": "FIREWORKS_CONSOLE",
+      "requiresNotUsed": "FIREWORKS_CONSOLE",
+      "text": "点燃烟花将触发【烟花高潮期】：T2 登正门 2F 露台，T1 至正下方红毯仰望，保安分神抬头。"
+    },
+    {
+      "id": "EMETIC_ISOLATION",
+      "targetType": "device",
+      "targetId": "EMETIC_VALVE",
+      "requiresNotUsed": "EMETIC_VALVE",
+      "text": "推倒桌面清洗剂滴入香槟杯后，侍者会端酒给市长，诱发腹痛令其独自走入零目击 VIP 洗手间。"
+    },
+    {
+      "id": "STAGE_RETAKE",
+      "targetType": "device",
+      "targetId": "STAGE_CONSOLE",
+      "requiresNotUsed": "CHANDELIER_DROP",
+      "text": "幕后操控舞台灯光音响故障，让经过 T 台的目标驻留重拍 6 秒，放大吊灯砸落窗口。"
+    },
+    {
+      "id": "TERRACE_DROP",
+      "targetType": "device",
+      "targetId": "TERRACE_RAIL",
+      "requiresNotUsed": "TERRACE_RAIL",
+      "text": "松开二层露台中央石栏，石栏坍塌令倚栏观礼者坠落正门红毯；下方有人时触发空中砸人双杀。"
+    },
+    {
+      "id": "GARDEN_EVAC",
+      "targetType": "device",
+      "targetId": "GARDEN_ALARM",
+      "text": "第一次拉响调离保安；冷却后第二次拉响将触发【VIP 紧急撤离期】，目标奔向南门车道。"
+    }
   ],
   "actors": [
     {
@@ -574,6 +918,8 @@
       "target": true,
       "speed": 2.6,
       "startNode": "N_DROP_OFF",
+      "sickNode": "N_RESTROOM",
+      "soiledNode": "N_RESTROOM",
       "safeNode": "N_W_REFUGE",
       "fallbackNode": "N_W_REFUGE",
       "schedule": [
@@ -592,6 +938,8 @@
       "target": true,
       "speed": 3.1,
       "startNode": "N_2F_W_NORTH",
+      "sickNode": "N_RESTROOM",
+      "soiledNode": "N_RESTROOM",
       "safeNode": "N_E_REFUGE",
       "fallbackNode": "N_E_REFUGE",
       "schedule": [
@@ -720,6 +1068,8 @@
       "target": false,
       "speed": 1.8,
       "startNode": "N_P1",
+      "sickNode": "N_RESTROOM",
+      "soiledNode": "N_RESTROOM",
       "safeNode": "N_ENTRY",
       "fallbackNode": "N_ENTRY",
       "schedule": [
@@ -735,6 +1085,8 @@
       "target": false,
       "speed": 1.8,
       "startNode": "N_P2",
+      "sickNode": "N_RESTROOM",
+      "soiledNode": "N_RESTROOM",
       "safeNode": "N_E_REFUGE",
       "fallbackNode": "N_E_REFUGE",
       "schedule": [

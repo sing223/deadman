@@ -25,6 +25,14 @@ if (process.argv[1]?.endsWith('manorRecord.ts')) {
       const details = e.deathType ?? e.message
       console.log(`t=${e.tick} #${e.id} ${e.kind} ${e.source} ${details}${parents}`)
     }
+    const targets = sim.events.filter((e) => e.kind === 'death' && sim.actors.get(e.source)?.def.target)
+    for (const death of targets) {
+      const witnesses = sim.events.filter((e) => e.kind === 'witness' && e.parents.includes(death.id))
+      const effect = sim.events[death.accident! - 1]
+      console.log(
+        `${death.source}@${death.tick} ${effect.source} / ${effect.zone} ${death.deathType} witnesses=${witnesses.length}`,
+      )
+    }
     console.log(
       `rank=${sim.rank} casualties=${sim.casualties} finishedTick=${sim.last} (${fmtSec(sim.last)}s)`,
     )

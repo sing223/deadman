@@ -59,8 +59,9 @@ test('Gala VOX files share the nine pivots, bare heads and semantic colors', () 
   }
 })
 
-test('All nine activities are distinct, finite and reversible to the original gait', () => {
+test('All thirteen activities are distinct, finite and reversible to the original gait', () => {
   const actor = figure(mayor)
+  const clean = figure(mayor)
   const activities: Activity[] = [
     'idle',
     'walk',
@@ -71,21 +72,60 @@ test('All nine activities are distinct, finite and reversible to the original ga
     'wave',
     'toast',
     'smoke',
+    'sick',
+    'soiled',
+    'look_up',
+    'lean',
   ]
-  const poses = new Set<string>()
-  for (const activity of activities) {
-    actor.pose(1, 4.2, 2, 0.3, 1.1, false, activity)
-    const matrices = snapshot(actor)
-    assert.ok(matrices.every(Number.isFinite))
-    poses.add(JSON.stringify(matrices))
-    if (activity === 'toast') assert.equal(actor.accessories[0].mesh.parent, actor.nodes[6])
-    actor.pose(1, 4.2, 2, 0.3, 1.1, true)
-    const clean = figure(mayor)
-    clean.pose(1, 4.2, 2, 0.3, 1.1, true)
-    assert.deepEqual(snapshot(actor), snapshot(clean))
-    assert.equal(actor.accessories.length, 0)
+  for (const phase of [0, 1.1, Math.PI / 2, Math.PI * 1.5]) {
+    clean.pose(1, 4.2, 2, 0.3, phase, true)
+    const gait = snapshot(clean)
+    const poses = new Set<string>()
+    for (const activity of activities) {
+      actor.pose(1, 4.2, 2, 0.3, phase, false, activity)
+      const matrices = snapshot(actor)
+      assert.ok(matrices.every(Number.isFinite), activity)
+      poses.add(JSON.stringify(matrices))
+      if (activity === 'toast') assert.equal(actor.accessories[0].mesh.parent, actor.nodes[6])
+      actor.pose(1, 4.2, 2, 0.3, phase, true)
+      assert.deepEqual(snapshot(actor), gait, activity)
+      assert.equal(actor.accessories.length, 0)
+    }
+    assert.equal(poses.size, activities.length)
   }
-  assert.equal(poses.size, 9)
+})
+
+test('Live poses clutch the abdomen, brush the lapel and gaze skyward', () => {
+  const actor = figure(mayor)
+  const [, chest, head] = actor.nodes
+  const palm = (index: number) =>
+    chest.worldToLocal(actor.nodes[index].localToWorld(new T.Vector3(0, -0.2, 0.03)))
+  const gaze = () => head.getWorldDirection(new T.Vector3()).y
+  const [peak, trough] = [Math.PI / 2, Math.PI * 1.5].map((phase) => {
+    actor.pose(0, 0, 0, 0, phase, false, 'sick')
+    const bend = chest.rotation.x
+    assert.ok(bend > 0.35 && gaze() < -0.5)
+    for (const { x, y, z } of [palm(4), palm(6)]) {
+      assert.ok(Math.abs(x) < 0.2 && y > 0 && y < 0.15 && z > 0.15)
+    }
+
+    actor.pose(0, 0, 0, 0, phase, false, 'soiled')
+    const hem = palm(4)
+    const brush = palm(6)
+    assert.ok(gaze() < -0.35 && hem.x < -0.25 && hem.y < 0.1)
+    assert.ok(brush.z > 0.15 && brush.x > 0 && brush.x < 0.25)
+
+    actor.pose(0, 0, 0, 0, phase, false, 'look_up')
+    const skyward = gaze()
+    assert.ok(chest.rotation.x < 0 && skyward > 0.45)
+
+    actor.pose(0, 0, 0, 0, phase, false, 'lean')
+    assert.ok(chest.rotation.x > 0.25 && actor.nodes[0].position.z > 0.05)
+    return { bend, brush, skyward }
+  })
+  assert.ok(Math.abs(peak.bend - trough.bend) > 0.05)
+  assert.ok(Math.abs(peak.brush.y - trough.brush.y) > 0.1)
+  assert.ok(Math.abs(peak.skyward - trough.skyward) > 0.05)
 })
 
 test('The mop follows both hands on 2F and recovers its tilted mount after detachment', () => {
@@ -376,4 +416,35 @@ test('New deaths fall back to burst at the explosion or landing, including a rai
     death.free()
   }
   assert.deepEqual(bursts, ['explode', 'fall_smash'])
+})
+
+test('Restroom drown slides into the toilet bowl, splashes water and restores cleanly', () => {
+  const actor = figure(mayor)
+  attachAccessories(actor, 'mayor')
+  const scene = new T.Scene()
+  scene.add(actor.group)
+  actor.pose(-18.8, 0, -9.8, 0, 0, false)
+  const before = snapshot(actor)
+  const bowl: Vec3 = [-20.64, 0.56, -8.8]
+  let splashes = 0
+  const death = animateDeath(
+    scene,
+    actor,
+    'drown',
+    {
+      ...fx,
+      waterSplash() {
+        splashes++
+      },
+    },
+    preset(),
+    { sourcePos: bowl },
+  )
+  death.advance(1.8)
+  assert.ok(splashes >= 3)
+  assert.ok(death.stats().accessoryBodies >= 2)
+  assert.ok(position(actor.nodes[2]).distanceTo(new T.Vector3(...bowl)) < 0.75)
+  death.free()
+  assert.deepEqual(snapshot(actor), before)
+  assert.ok(actor.accessories.every((a) => !a.detached && a.mesh.parent === actor.nodes[a.parentPart]))
 })

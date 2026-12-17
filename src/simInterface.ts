@@ -10,6 +10,7 @@ export type DeathType =
   | 'crush'
   | 'explode'
   | 'fall_smash'
+  | 'drown'
 
 export type Activity =
   | 'idle'
@@ -21,6 +22,10 @@ export type Activity =
   | 'smoke'
   | 'mop'
   | 'panic'
+  | 'sick'
+  | 'soiled'
+  | 'look_up'
+  | 'lean'
 
 export type ViewLayerMode = 'auto' | 'exterior' | '2f' | '1f'
 
@@ -107,7 +112,40 @@ export type ScheduleStop = {
   slot?: string
   activity?: Activity
   follow?: string
+  facePos?: Vec3
   label: string
+}
+export type GlobalPhaseActorOverride = {
+  schedule?: ScheduleStop[]
+  losScale?: number
+  speedScale?: number
+  priority?: 'P2' | 'P4'
+  label?: string
+  interruptCondition?: boolean
+}
+export type GlobalPhaseDef = {
+  id: string
+  name: string
+  description: string
+  duration: number // Ticks, or 0 to stay active until level end.
+  losScale?: number
+  actors: Record<string, GlobalPhaseActorOverride>
+}
+export type ActiveGlobalPhase = {
+  id: string
+  name: string
+  description: string
+  startedAt: number
+  endsAt: number // Infinity for a permanent phase.
+  causeEventId: number
+}
+export type OpportunityClue = {
+  id: string
+  targetType: 'actor' | 'device'
+  targetId: string
+  text: string
+  phase?: string
+  requiresNotUsed?: DeviceId
 }
 export type ActorDef = {
   id: string
@@ -119,6 +157,8 @@ export type ActorDef = {
   speed: number
   startNode: string
   safeNode: string
+  sickNode?: string
+  soiledNode?: string
   fallbackNode: string
   schedule: ScheduleStop[]
 }
@@ -137,6 +177,8 @@ export type GameLevel = {
   devices: DeviceDef[]
   links: LinkDef[]
   actors: ActorDef[]
+  phases?: GlobalPhaseDef[]
+  clues?: OpportunityClue[]
   primitives?: PrimitivePropDef[]
   propSlots?: PropSlotDef[]
   baselines?: RegressionBaseline[]
@@ -179,7 +221,17 @@ export type GameEvent = {
   deathType?: DeathType
 }
 
-export type Priority = 'P0' | 'P1' | 'P2' | 'P3' | 'P4'
+export type Priority = 'P0' | 'P1' | 'P2' | 'P2B' | 'P3' | 'P4'
+
+export type ConditionKind = 'sick' | 'soiled'
+export type ActorConditionState = {
+  kind: ConditionKind
+  node: string
+  dwellLeft: number
+  arrived: boolean
+  causeEventId: number
+  label: string
+}
 
 export type GameActorState<M extends GameModel = GameModel> = {
   def: ActorDef
@@ -203,6 +255,8 @@ export type GameActorState<M extends GameModel = GameModel> = {
   panic?: { calmLeft: number; causeEventId: number }
   /** P2 dispatch, including travel and time spent at the station. */
   job?: { slot: string; node: string; dwellLeft: number; arrived: boolean; causeEventId: number }
+  /** P2B condition, including travel and recovery. */
+  condition?: ActorConditionState
   /** Active investigation state (P3) */
   investigate?: { node: string; dwellLeft: number; arrived: boolean; clueId: number }
   /** Follow repath timer */
@@ -272,6 +326,8 @@ export interface GameSimulation {
   readonly opening: GamePlan[]
   readonly inputs: readonly { tick: number; plans: GamePlan[] }[]
   readonly events: readonly GameEvent[]
+  readonly activePhase: ActiveGlobalPhase | null
+  readonly phaseHistory: readonly string[]
   readonly cameraRequests: readonly GameCameraRequest[]
   readonly casualties: number
   readonly targetsDead: number
@@ -289,6 +345,7 @@ export interface GameSimulation {
   submit(plans: GamePlan[]): void
   dismissOrderLog(orderId: number): void
   getIntentPath(actorId: string): Vec3[]
+  getOpportunityClue(targetType: 'actor' | 'device', targetId: string): string
   insideZone(actorId: string, zoneId: string): boolean
   deviceUnavailable(id: DeviceId, checkRequires?: boolean): string
   exportBaseline(name?: string): RegressionBaseline

@@ -46,8 +46,12 @@ try {
   assert.equal(initial.level, 'manor-gala')
   assert.equal(initial.actors, 18)
   assert.equal(new Set(Object.values(initial.npcModels)).size, 10)
-  assert.equal(initial.halos, 16)
-  assert.equal(initial.visibleHalos.length, 7)
+  assert.equal(initial.halos, 21)
+  assert.equal(initial.visibleHalos.length, 9)
+  assert.ok(initial.terraceVisible && initial.visibleHalos.includes('TERRACE_RAIL'))
+  assert.equal(initial.conduitsVisible, true)
+  assert.equal(initial.activePhase, null)
+  assert.ok(await page.locator('#phase-banner').isHidden())
   assert.equal(initial.tick, -1)
   assert.equal(initial.lamps, 4)
   assert.equal(initial.moonColor, 0xb4ceff)
@@ -62,6 +66,43 @@ try {
   )
   budget(initial)
   await shot('exterior')
+  assert.ok(initial.vision)
+  await page.mouse.move(...initial.haloPoints.FIREWORKS_CONSOLE)
+  const fireworkTip = '#device-tip[data-device="FIREWORKS_CONSOLE"][data-clue="1"]'
+  await page.waitForSelector(fireworkTip + ':visible')
+  assert.match(await page.locator(fireworkTip + ' .tip-clue').innerText(), /线索.*烟花高潮期/)
+
+  // Aim two pixels below the projected neck pivot, inside the guard's torso.
+  const [guardX, guardY] = initial.actorPoints.G2
+  await page.mouse.move(guardX, guardY + 2)
+  const guardClue = '#clue-bubble[data-target="G2"]:visible'
+  await page.waitForSelector(guardClue)
+  assert.match(await page.locator(guardClue).innerText(), /花园保安[\s\S]*烟花控制台/)
+  await shot('clue-bubble')
+  // Keep the pointer over the NPC so only the vision toggle can hide the clue & floor conduits.
+  await page.locator('#vision').dispatchEvent('click')
+  await page.waitForSelector('#clue-bubble', { state: 'hidden' })
+  await page.waitForFunction(() => window.inspectManor().conduitsVisible === false)
+  const hiddenVision = await state()
+  assert.equal(hiddenVision.vision, false)
+  assert.equal(hiddenVision.conduitsVisible, false)
+  await page.mouse.move(40, 350)
+  await shot('exterior-clean')
+  await page.mouse.move(...initial.haloPoints.FIREWORKS_CONSOLE)
+  await page.waitForSelector('#device-tip[data-device="FIREWORKS_CONSOLE"]:visible')
+  assert.equal(await page.locator('#device-tip').getAttribute('data-clue'), null)
+  assert.ok(await page.locator('#device-tip .tip-clue').isHidden())
+  await click('#vision')
+  await page.waitForFunction(() => window.inspectManor().conduitsVisible === true)
+  assert.equal((await state()).conduitsVisible, true)
+  await page.locator('#tag-G2').hover()
+  await page.waitForSelector(guardClue)
+  await click('#tag-G2')
+  assert.match(await page.locator('#panel .clue-card').innerText(), /机会线索.*烟花控制台/)
+  await click('#close')
+  await page.mouse.click(...initial.haloPoints.TERRACE_RAIL)
+  assert.equal(await page.locator('#panel h2').innerText(), '露台松动石栏')
+  await click('#close')
   await page.mouse.click(...initial.haloPoints.CART_2F_CLEAN)
   assert.equal(await page.locator('#plan-form').count(), 0)
   await page.mouse.move(700, 400)
@@ -73,7 +114,8 @@ try {
   await page.mouse.move(60, 390)
   const upstairs = await state()
   budget(upstairs)
-  assert.equal(upstairs.visibleHalos.length, 16)
+  assert.equal(upstairs.visibleHalos.length, 21)
+  assert.ok(upstairs.terraceVisible && upstairs.visibleHalos.includes('TERRACE_RAIL'))
   assert.deepEqual(upstairs.walls, { north: true, south: false, east: false, west: true })
   await shot('interior-2f')
   await page.mouse.move(630, 410)
@@ -93,11 +135,23 @@ try {
   const downstairs = await state()
   budget(downstairs)
   assert.equal(downstairs.floor2Visible, false)
-  assert.equal(downstairs.visibleHalos.length, 12)
+  assert.equal(downstairs.visibleHalos.length, 16)
+  assert.equal(downstairs.terraceVisible, false)
+  assert.ok(!downstairs.visibleHalos.includes('TERRACE_RAIL'))
   await shot('interior-1f')
+  await click('#vision')
+  await page.waitForFunction(() => window.inspectManor().conduitsVisible === false)
+  assert.equal((await state()).conduitsVisible, false)
+  await shot('interior-1f-clean')
+  await click('#vision')
+  await page.waitForFunction(() => window.inspectManor().conduitsVisible === true)
+  assert.equal((await state()).conduitsVisible, true)
   await page.mouse.click(...downstairs.haloPoints.SAW_GUARD)
   assert.equal(await page.locator('#panel h2').innerText(), '冰雕锯护罩')
   assert.equal(await page.locator('#ev-kind option[value="cart_tip"]').count(), 1)
+  assert.equal(await page.locator('#ev-kind option[value="phase_start"]').count(), 1)
+  for (const id of ['FIREWORKS', 'VIP_EVAC'])
+    assert.equal(await page.locator(`#ev-source option[value="${id}"]`).count(), 1)
   await page.locator('#delay').focus()
   await page.keyboard.press('2')
   assert.equal((await state()).viewMode, '1f')
@@ -127,6 +181,7 @@ try {
     assert.equal((await state()).follow, null)
   }
   await click('#home')
+  await layer('exterior')
   await page.evaluate(() => window.inspectManor().setZoom(0.8))
   await layer('2f')
   for (const [id, pt] of Object.entries((await state()).haloPoints)) {
@@ -135,7 +190,7 @@ try {
   }
   await click('#home')
   await click('#plans')
-  assert.equal(await page.locator('[data-quick-dev] svg').count(), 16)
+  assert.equal(await page.locator('[data-quick-dev] svg').count(), 21)
   for (const id of ['CART_W', 'GAS_VALVE']) {
     await click(`[data-quick-dev="${id}"]`)
     await click('#plan-form button[type=submit]')
@@ -167,11 +222,20 @@ try {
     budget(s)
     return s
   }
+  const advanceTo = async (tick) => {
+    const start = await state()
+    assert.equal(start.speed, 2)
+    assert.equal(start.shot, 0)
+    const s = await advance(Math.ceil(((tick - start.tick) * 1000) / 120))
+    assert.equal(s.tick, tick)
+    return s
+  }
   await advance(50)
   await press('speeds button:nth-child(3)')
   const routes = [
     [
       'A',
+      2,
       [
         [2500, 'fall_smash'],
         [2842, 'electrocute'],
@@ -180,26 +244,39 @@ try {
     ],
     [
       'B',
+      2,
       [
         [887, 'decapitate'],
         [1097, 'electrocute'],
       ],
       ['rolling_head', 'cart_tip'],
     ],
-    ['C', [[4631, 'explode']], ['crash_block', 'reroute', 'cigar']],
+    ['C', 3, [[4631, 'explode']], ['crash_block', 'reroute', 'cigar']],
     [
       'D',
+      4,
       [
         [438, 'electrocute'],
         [1127, 'bisect'],
       ],
       ['wet', 'slip'],
     ],
-    ['E', [[1485, 'crush']], ['activated']],
+    ['E', 3, [[1485, 'crush']], ['activated']],
+    ['F', 2, [[713, 'fall_smash']], ['phase_start', 'effect'], ['fall_smash', 'crush']],
+    [
+      'G',
+      4,
+      [
+        [1127, 'bisect'],
+        [2100, 'drown'],
+      ],
+      ['champagne_serve', 'sick', 'wet'],
+    ],
+    ['H', 3, [[1493, 'crush']], ['phase_start', 'effect']],
   ]
   let memory
   for (let pass = 0; pass < 2; pass++)
-    for (const [i, [letter, shots, required]] of routes.entries()) {
+    for (const [i, [letter, chipCount, shots, required, deaths]] of routes.entries()) {
       if (letter === 'B') {
         await page.evaluate(() => {
           const game = window.inspectManor()
@@ -210,16 +287,42 @@ try {
       }
       await press('tl-demo')
       await press('demo-' + i)
-      assert.equal(await chips.count(), [2, 2, 3, 4, 3][i])
+      assert.equal(await chips.count(), chipCount)
       const before = await state()
       await press('tl-commit')
+      if (letter === 'F') {
+        await advanceTo(650)
+        const sky = await advanceTo(680)
+        assert.deepEqual(sky.activePhase, { id: 'FIREWORKS', name: '烟花高潮期', endTick: 1512 })
+        assert.ok(sky.particles > 0)
+        const banner = page.locator('#phase-banner[data-phase="FIREWORKS"]:visible')
+        assert.ok(await banner.isVisible())
+        assert.match(await banner.innerText(), /烟花高潮期\s*剩余 13\.87s/)
+        await shot('routeF-fireworks')
+      } else if (letter === 'H') {
+        const evac = await advanceTo(900)
+        assert.deepEqual(evac.activePhase, { id: 'VIP_EVAC', name: 'VIP 紧急撤离期', endTick: Infinity })
+        const banner = page.locator('#phase-banner[data-phase="VIP_EVAC"]:visible')
+        assert.ok(await banner.isVisible())
+        assert.match(await banner.innerText(), /VIP 紧急撤离期\s*持续生效/)
+      }
       for (const [tick, type] of shots) {
-        const start = await state()
-        assert.equal(start.speed, 2)
-        const s = await advance(Math.ceil(((tick - start.tick) * 1000) / 120))
+        if (letter === 'G' && type === 'drown') {
+          await advanceTo(1520)
+          assert.equal(await page.locator('.t-chip.condition[data-follow="T1"] em').innerText(), '腹痛')
+        }
+        const s = await advanceTo(tick)
         assert.equal(s.shotType, type)
-        assert.equal(s.tick, tick)
-        if (type === 'fall_smash') {
+        assert.ok(await page.locator('#phase-banner').isHidden())
+        if (letter === 'F') {
+          const aerial = await advance(1330)
+          assert.ok(aerial.terraceRailBroken && aerial.terraceVisible && aerial.roofVisible)
+          assert.equal(aerial.effectiveView, 'exterior')
+          assert.equal(aerial.railingBroken, false)
+          await shot('routeF-aerial')
+          const impact = await advance(730)
+          assert.ok(impact.shot > 0 && impact.headSmashedCount >= 1)
+        } else if (type === 'fall_smash') {
           const launch = await advance(550)
           assert.ok(launch.floor2Visible && launch.railingBroken && !launch.roofVisible)
           await advance(780)
@@ -240,6 +343,17 @@ try {
         } else if (type === 'electrocute' && letter === 'D') {
           await advance(1050)
           await shot('routeD-xray')
+        } else if (type === 'drown' && letter === 'G') {
+          const dunk = await advance(1450)
+          assert.equal(dunk.effectiveView, '1f')
+          assert.equal(dunk.roofVisible, false)
+          assert.equal(dunk.walls.south, false)
+          assert.ok(dunk.focus[0] < -16 && dunk.accessoryBodies > 0)
+          await shot('routeG-restroom')
+        } else if (letter === 'H') {
+          const crash = await advance(794)
+          assert.equal(crash.effectiveView, 'exterior')
+          await shot('routeH-evac')
         } else if (type === 'crush') {
           const impact = await advance(794)
           assert.ok(Math.abs(impact.chandelierY - 0.72) < 0.01)
@@ -264,7 +378,7 @@ try {
       )
       assert.deepEqual(
         result.events.filter((e) => e.kind === 'death').map((e) => e.deathType),
-        shots.length === 2 ? shots.map((x) => x[1]) : [shots[0][1], shots[0][1]],
+        deaths ?? (shots.length === 2 ? shots.map((x) => x[1]) : [shots[0][1], shots[0][1]]),
       )
       for (const kind of required)
         assert.ok(
@@ -294,6 +408,9 @@ try {
       await press('blank')
       const clean = await advance(50)
       assert.deepEqual([clean.tick, clean.railingBroken, clean.headSmashedCount], [-1, false, 0])
+      assert.equal(clean.terraceRailBroken, false)
+      assert.equal(clean.activePhase, null)
+      assert.ok(await page.locator('#phase-banner').isHidden())
       assert.deepEqual(
         [
           clean.bodies,
@@ -306,9 +423,9 @@ try {
         [0, 0, 0, 0, 0, 0],
       )
       assert.equal(clean.effects.length, 0)
-      assert.equal(clean.halos, 16)
+      assert.equal(clean.halos, 21)
       // First visits upload previously hidden meshes (e.g. the crash hazards).
-      // Repeat every route after all five have exercised their distinct effects.
+      // Repeat every route after all eight have exercised their distinct effects.
       console.log('reset', clean.geometries, clean.textures)
       if (pass || i === routes.length - 1) {
         memory ??= [clean.geometries, clean.textures]

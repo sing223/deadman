@@ -3,8 +3,17 @@ import assert from 'node:assert/strict'
 import { BlockClock, BlockSimulation } from '../src/blockSim.ts'
 import { timed, onEnter, onEvent } from '../src/blockPlans.ts'
 import { createManorLevel, ManorSimulation, validateManorLevel } from '../src/manorSim.ts'
-import { openings, routeAPlans, routeBPlans, routeCPlans, routeEPlans } from '../src/manorPlans.ts'
-import { hasLineOfSight } from '../src/nav.ts'
+import {
+  openings,
+  routeAPlans,
+  routeBPlans,
+  routeCPlans,
+  routeEPlans,
+  routeFPlans,
+  routeGPlans,
+  routeHPlans,
+} from '../src/manorPlans.ts'
+import { dist3, hasLineOfSight } from '../src/nav.ts'
 import type { GameSimulation, GameEvent } from '../src/simInterface.ts'
 import { deathOrder, runManor } from './manorRecord.ts'
 
@@ -309,6 +318,253 @@ test('Both guard lures prevent casualties, unrelated clicks do not earn S and tw
   assert.equal(messy.rank, 'B')
 })
 
+test('Fireworks draw both targets to the portico, distract guards and expire after 1500 ticks', () => {
+  const s = runManor([timed('FIREWORKS_CONSOLE', 0)], 12)
+  assert.equal(s.activePhase, null)
+  s.step()
+  const phase = event(s, 'phase_start', 'FIREWORKS')
+  assert.deepEqual(phase.parents, [event(s, 'activated', 'FIREWORKS_CONSOLE').id])
+  for (const id of ['G1', 'G2', 'P5', 'P6', 'P7', 'P9']) {
+    assert.equal(s.getEffectiveLosRange(id, 6), 6 * 0.45)
+    assert.equal(s.getEffectiveLosRange(id, 4.5), 4.5 * 0.45)
+  }
+  assert.equal(s.getEffectiveLosRange('C1', 6), 6 * 0.65)
+  until(s, 710)
+  for (const [id, zone, activity] of [
+    ['T2', 'Z_2F_TERRACE', 'lean'],
+    ['T1', 'Z_TERRACE_DROP', 'look_up'],
+  ] as const) {
+    const a = s.actors.get(id)!
+    assert.equal(a.activity, activity)
+    assert.ok(s.insideZone(id, zone))
+    assert.equal(s.getEffectiveSpeed(a, a.def.speed), a.def.speed * 1.15)
+    assert.ok(
+      s.events.some(
+        (e) => e.kind === 'enter' && e.source === id && e.zone === zone && e.parents.includes(phase.id),
+      ),
+    )
+  }
+  // T1 must face the SE fireworks pad (+X, +Z), not away into the doorway.
+  const mayorYaw = s.actors.get('T1')!.yaw
+  assert.ok(Math.sin(mayorYaw) > 0.7 && Math.cos(mayorYaw) > 0.1, `T1 yaw ${mayorYaw}`)
+  until(s, 1512)
+  assert.equal(event(s, 'phase_end', 'FIREWORKS').tick, phase.tick + 1500)
+  assert.equal(s.activePhase, null)
+  assert.equal(s.getEffectiveLosRange('G1', 6), 6)
+  assert.equal(s.actors.get('T1')!.path.at(-1), 'N_DROP_OFF')
+})
+
+test('The terrace rail collapse causes a same-tick impact below and leads one double camera', () => {
+  const s = runManor(routeFPlans)
+  const launch = event(s, 'effect', 'TERRACE_RAIL')
+  const impact = s.events[event(s, 'death', 'T1').accident! - 1]
+  assert.ok(s.terraceRailBroken)
+  assert.equal(s.railingBroken, false)
+  assert.deepEqual(s.actors.get('T2')!.death!.impulse, [0, 1.3, 4.4])
+  assert.equal(launch.zone, 'Z_2F_TERRACE')
+  assert.equal(impact.zone, 'Z_TERRACE_DROP')
+  assert.equal(impact.tick, launch.tick)
+  assert.deepEqual(impact.parents, [event(s, 'activated', 'TERRACE_RAIL').id, launch.id])
+  assert.equal(s.cameraRequests.length, 1)
+  assert.partialDeepStrictEqual(s.cameraRequests[0], {
+    victims: ['T2', 'T1'],
+    multi: true,
+    deathType: 'fall_smash',
+    accident: launch.id,
+    tick: launch.tick,
+  })
+
+  const empty = new ManorSimulation()
+  empty.submit([onEnter('TERRACE_RAIL', 'T1', 'Z_TERRACE_DROP')])
+  while (!empty.terraceRailBroken && empty.next < 900) empty.step()
+  assert.ok(empty.terraceRailBroken && empty.insideZone('T1', 'Z_TERRACE_DROP'))
+  assert.equal(empty.dead.size, 0)
+})
+
+test('A lone terrace fall is visible from the front plaza', () => {
+  const level = createManorLevel()
+  delete level.phases!.find((p) => p.id === 'FIREWORKS')!.actors.T1
+  const s = new ManorSimulation(level)
+  s.submit(routeFPlans)
+  until(s, 713)
+  assert.deepEqual([...s.dead], ['T2'])
+  assert.deepEqual(event(s, 'witness', 'P7').parents, [event(s, 'death', 'T2').id])
+})
+
+test('W1 collects champagne, serves the mayor in range and releases the job before his sick detour', () => {
+  const s = runManor(routeGPlans, 13)
+  const waiter = s.actors.get('W1')!
+  const mayor = s.actors.get('T1')!
+  const valve = event(s, 'activated', 'EMETIC_VALVE')
+  assert.deepEqual(s.champagneTainted, { eventId: valve.id, pickedUp: false, served: false })
+  assert.equal(waiter.job?.node, 'N_PREP_CHAMPAGNE')
+  assert.equal(waiter.job?.dwellLeft, 30)
+  until(s, 718)
+  assert.ok(s.champagneTainted.pickedUp && !s.champagneTainted.served)
+  assert.deepEqual(waiter.pos, s.graph.nodes.get('N_PREP_CHAMPAGNE')!.pos)
+  until(s, 1452)
+  const [pickup, serve] = s.events.filter((e) => e.kind === 'champagne_serve')
+  assert.equal(serve.source, 'W1')
+  assert.deepEqual(serve.affected, ['T1'])
+  assert.deepEqual(serve.parents, [pickup.id])
+  assert.ok(dist3(waiter.pos, mayor.pos) <= 2.4)
+  assert.ok(s.champagneTainted.served)
+  assert.equal(waiter.job, undefined)
+  assert.equal(waiter.heldSlot, null)
+  assert.equal(waiter.priority, 'P4')
+  const sick = event(s, 'sick', 'T1')
+  assert.deepEqual(sick.parents, [serve.id])
+  assert.equal(mayor.condition?.node, 'N_RESTROOM')
+  assert.equal(mayor.condition?.dwellLeft, 480)
+  assert.equal(mayor.priority, 'P2B')
+  until(s, 2090)
+  assert.equal(mayor.activity, 'sick')
+  assert.ok(s.insideZone('T1', 'Z_RESTROOM'))
+  until(s, 2120)
+  const chain = ancestors(s, event(s, 'death', 'T1'))
+  for (const cause of [valve, pickup, serve, sick, event(s, 'wet', 'RESTROOM_TRAP')])
+    assert.ok(chain.includes(cause))
+})
+
+test('Restroom isolation lasts through the entire witness window and the trap can catch late arrivals', () => {
+  // Leave T2 alive so perception keeps running after the drowning.
+  const isolated = runManor(routeGPlans.slice(0, 2), 2600)
+  assert.deepEqual(deathOrder(isolated), [[2100, 'T1', 'drown']])
+  assert.deepEqual(isolated.actors.get('T1')!.death!.sourcePos, [-20.64, 0.56, -8.8])
+  assert.ok(isolated.events.every((e) => e.kind !== 'witness' && e.kind !== 'panic_spread'))
+  assert.equal(isolated.wetZones.has('Z_RESTROOM'), false)
+  const early = runManor([timed('EMETIC_VALVE', 0), timed('RESTROOM_TRAP', 1920)], 2050)
+  assert.ok(early.wetZones.has('Z_RESTROOM'))
+  assert.deepEqual(deathOrder(early), [[2028, 'T1', 'drown']])
+  const missed = runManor([timed('EMETIC_VALVE', 0), timed('RESTROOM_TRAP', 0)], 2650)
+  assert.equal(missed.dead.size, 0)
+  assert.equal(missed.actors.get('T1')!.priority, 'P4')
+  assert.deepEqual(event(missed, 'condition_done', 'T1').parents, [event(missed, 'sick', 'T1').id])
+})
+
+test('An unpowered west cart splash soils nearby routine guests and leaves panicking guests alone', () => {
+  const splash = timed('CART_W', 3714)
+  const s = runManor([splash], 3727)
+  for (const id of ['T1', 'P1']) {
+    const a = s.actors.get(id)!
+    assert.equal(a.condition?.kind, 'soiled')
+    assert.equal(a.condition?.dwellLeft, 360)
+    assert.equal(a.path.at(-1), 'N_RESTROOM')
+    assert.deepEqual(event(s, 'soiled', id).parents, [event(s, 'cart_tip', 'CART_W').id])
+  }
+  assert.equal(s.actors.get('P2')!.condition, undefined)
+  until(s, 4700)
+  assert.equal(s.actors.get('P1')!.priority, 'P4')
+  for (const control of [runManor([timed('MAIN_BREAKER', 3690), splash], 3727), runManor(routeBPlans)])
+    assert.equal(
+      control.events.some((e) => e.kind === 'soiled'),
+      false,
+    )
+})
+
+test('A stage glitch adds exactly 360 ticks once to both present and entering targets', () => {
+  const s = runManor([timed('STAGE_CONSOLE', 1302)], 1309)
+  const normal = runManor([], 1309)
+  const glitch = event(s, 'stage_glitch', 'STAGE_CONSOLE')
+  assert.equal(glitch.zone, 'Z_STAGE')
+  assert.deepEqual(glitch.parents, [event(s, 'activated', 'STAGE_CONSOLE').id])
+  for (const [id, tick] of [
+    ['T1', 1308],
+    ['T2', 1466],
+  ] as const) {
+    until(s, tick)
+    until(normal, tick)
+    const a = s.actors.get(id)!
+    assert.equal(a.dwellLeft, normal.actors.get(id)!.dwellLeft + 360)
+    assert.equal(a.intentLabel, '灯光故障重拍')
+    assert.ok(s.insideZone(id, 'Z_STAGE'))
+  }
+  const departures = (sim: ManorSimulation) => {
+    const times = new Map<string, number>()
+    while (sim.next < 2100 && times.size < 2) {
+      sim.step()
+      for (const id of ['T1', 'T2']) {
+        if (!times.has(id) && !sim.insideZone(id, 'Z_STAGE')) times.set(id, sim.last)
+      }
+    }
+    assert.equal(times.size, 2)
+    return times
+  }
+  const delayed = departures(s)
+  for (const [id, tick] of departures(normal)) assert.equal(delayed.get(id), tick + 360)
+})
+
+test('Fireworks interrupt a retake without carrying the unspent delay into the restored schedule', () => {
+  const s = runManor([timed('STAGE_CONSOLE', 1302), timed('FIREWORKS_CONSOLE', 1320)], 1308)
+  const mayor = s.actors.get('T1')!
+  const routineDwell = mayor.dwellLeft
+  until(s, 1332)
+  assert.equal(mayor.path.at(-1), 'N_FIREWORK_VIEW')
+  until(s, 2832)
+  assert.equal(mayor.intentLabel, '红毯致辞')
+  assert.equal(mayor.dwellLeft, routineDwell)
+})
+
+test('A second alarm replaces both guard jobs with permanent escort schedules and enables a crash hit', () => {
+  const alarms = routeHPlans.slice(0, 2)
+  const s = runManor(alarms, 726)
+  assert.equal(s.alarmCount, 1)
+  assert.deepEqual(s.phaseHistory, [])
+  s.step()
+  assert.equal(s.alarmCount, 2)
+  const phase = event(s, 'phase_start', 'VIP_EVAC')
+  assert.deepEqual(phase.parents, [s.devices.get('GARDEN_ALARM')!.lastActivatedEventId])
+  assert.equal(s.activePhase?.endsAt, Infinity)
+  assert.equal(s.getEffectiveLosRange('T1', 6), 6 * 1.15)
+  for (const [id, node] of [
+    ['G1', 'N_FOUNTAIN_S'],
+    ['G2', 'N_CONTROL_DOOR'],
+  ]) {
+    const guard = s.actors.get(id)!
+    assert.equal(guard.priority, 'P2')
+    assert.equal(guard.job, undefined)
+    assert.equal(guard.heldSlot, null)
+    assert.equal(guard.path.at(-1), node)
+  }
+  for (const id of ['T1', 'T2']) {
+    const a = s.actors.get(id)!
+    assert.equal(s.getEffectiveSpeed(a, a.def.speed), a.def.speed * 1.25)
+    assert.equal(a.path.at(-1), 'N_DROP_OFF')
+  }
+  const crash = runManor([timed('GARDEN_ALARM', 0), timed('GARDEN_ALARM', 678), timed('GATE_OIL', 1440)])
+  assert.deepEqual(deathOrder(crash), [
+    [1458, 'T1', 'crush'],
+    [1458, 'T2', 'crush'],
+  ])
+  const entry = crash.events.find(
+    (e) => e.kind === 'enter' && e.zone === 'Z_GATE_ROAD' && e.source === 'T2',
+  )
+  assert.equal(entry?.tick, event(crash, 'crash_block', 'GATE_OIL').tick)
+  assert.ok(
+    ancestors(crash, event(crash, 'death', 'T2')).includes(event(crash, 'crash_block', 'GATE_OIL')),
+  )
+  assert.equal(runManor([timed('GATE_OIL', 78)], 200).dead.size, 0)
+})
+
+test('Opportunity clues prefer the current phase, restore defaults and hide consumed opportunities', () => {
+  const s = new ManorSimulation()
+  assert.ok(s.level.clues!.length >= 10)
+  for (const c of s.level.clues!) {
+    if (!c.phase) assert.equal(s.getOpportunityClue(c.targetType, c.targetId), c.text)
+  }
+  const original = s.getOpportunityClue('actor', 'T1')
+  assert.match(original, /红毯致辞/)
+  assert.match(s.getOpportunityClue('actor', 'W1'), /清洗剂/)
+  s.submit([timed('FIREWORKS_CONSOLE', 0), timed('EMETIC_VALVE', 0)])
+  until(s, 12)
+  assert.equal(s.getOpportunityClue('actor', 'T1'), '烟花真漂亮，正上方就是二楼大露台……')
+  assert.equal(s.getOpportunityClue('actor', 'W1'), '')
+  for (const id of ['FIREWORKS_CONSOLE', 'EMETIC_VALVE'])
+    assert.equal(s.getOpportunityClue('device', id), '')
+  until(s, 1512)
+  assert.equal(s.getOpportunityClue('actor', 'T1'), original)
+})
+
 const expected = [
   [
     [2500, 'T1', 'fall_smash'],
@@ -330,7 +586,20 @@ const expected = [
     [1485, 'T1', 'crush'],
     [1485, 'T2', 'crush'],
   ],
+  [
+    [713, 'T2', 'fall_smash'],
+    [713, 'T1', 'crush'],
+  ],
+  [
+    [1127, 'T2', 'bisect'],
+    [2100, 'T1', 'drown'],
+  ],
+  [
+    [1493, 'T1', 'crush'],
+    [1493, 'T2', 'crush'],
+  ],
 ]
+assert.equal(openings.length, expected.length)
 for (const [i, { title, plans }] of openings.entries()) {
   test('Manor S / 0 · ' + title, () => {
     const s = runManor(plans)
@@ -343,7 +612,7 @@ for (const [i, { title, plans }] of openings.entries()) {
       assert.equal(e.id, index + 1)
       assert.ok(e.parents.every((id) => id > 0 && id < e.id && s.events[id - 1].tick <= e.tick))
     }
-    if (i === 2 || i === 4) {
+    if (i === 2 || i === 4 || plans === routeHPlans) {
       assert.equal(s.cameraRequests.length, 1)
       assert.equal(s.cameraRequests[0].multi, true)
       assert.deepEqual(s.cameraRequests[0].victims, ['T1', 'T2'])
@@ -358,19 +627,38 @@ for (const [i, { title, plans }] of openings.entries()) {
     const snapshot = JSON.stringify([s.next, s.rank, s.events, s.cameraRequests])
     s.step()
     assert.equal(JSON.stringify([s.next, s.rank, s.events, s.cameraRequests]), snapshot)
-    if (i === 0 || i === 2) {
-      const replay = runManor(s.inputs[0].plans)
-      assert.equal(
-        JSON.stringify([replay.next, replay.rank, replay.events, replay.cameraRequests]),
-        snapshot,
-      )
-    }
+    const replay = runManor(s.inputs[0].plans)
+    assert.equal(
+      JSON.stringify([replay.next, replay.rank, replay.events, replay.cameraRequests]),
+      snapshot,
+    )
   })
 }
 
 test('All Manor nav edges stay clear of every solid architectural, garden, and furniture obstacle', () => {
   const level = createManorLevel()
   const nodes = new Map(level.nodes.map((n) => [n.id, n.pos]))
+  for (const path of [
+    ['N_2F_W_SOUTH', 'N_2F_S_CENTER', 'N_2F_E_SOUTH'],
+    ['N_2F_S_CENTER', 'N_2F_TERRACE'],
+    ['N_ENTRY', 'N_FIREWORK_VIEW', 'N_FOUNTAIN'],
+    ['N_EAST_S', 'N_SE_PATH', 'N_FIREWORKS_S', 'N_FIREWORKS'],
+    ['N_W_HALL', 'N_RESTROOM_DOOR', 'N_RESTROOM'],
+  ]) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]
+      const b = path[i]
+      assert.ok(
+        level.edges.some(({ from, to }) => (from === a && to === b) || (from === b && to === a)),
+        `missing edge ${a}->${b}`,
+      )
+    }
+  }
+  assert.equal(
+    hasLineOfSight(nodes.get('N_2F_TERRACE')!, nodes.get('N_FIREWORK_VIEW')!, level.blockers),
+    false,
+    'terrace slab must separate the two viewing spots',
+  )
   const obs: { name: string; minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number }[] = []
   const box = (name: string, cx: number, cz: number, w: number, d: number, minY = 0, maxY = 3.8) =>
     obs.push({ name, minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY, maxY })
@@ -378,8 +666,23 @@ test('All Manor nav edges stay clear of every solid architectural, garden, and f
     if (b.id.startsWith('SLAB_')) continue
     obs.push({ name: 'BLK:' + b.id, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, minY: b.minY ?? 0, maxY: b.maxY ?? 8 })
   }
+  for (const wall of ['WEST_N', 'WEST_S', 'WEST_UPPER', 'REST_N', 'REST_S', 'REST_W'])
+    assert.ok(obs.some((o) => o.name === 'BLK:' + wall), 'missing wall ' + wall)
+
+  const deviceBox = (id: string, w: number, d: number, h: number, offsetX = 0, name = id) => {
+    const [x, y, z] = level.devices.find((device) => device.id === id)!.pos
+    box(name, x + offsetX, z, w, d, y, y + h)
+  }
+  deviceBox('FIREWORKS_CONSOLE', 0.64, 1.1, 1.3)
+  deviceBox('RESTROOM_TRAP', 2.2, 1, 1.2, 0, 'RESTROOM_VANITY')
+  deviceBox('STAGE_CONSOLE', 1.8, 0.9, 1.3)
+  box('RESTROOM_TOILET', -20.8, -8.8, 1.2, 0.8, 0, 1)
+  for (const x of [24.8, 26.4]) box('FIREWORKS_RACK_' + x, x, 13.8, 1.1, 2.6, 0, 1.5)
+  box('KIOSK_RAIL', 20.5, 11, 0.08, 3.8, 0, 1.52)
   for (const x of [-4, -2.98, 2.98, 4]) box('PORTICO_' + x, x, 3.75, 0.82, 0.82, 0, 8)
   for (const s of [-1, 1]) {
+    box('TERRACE_COLUMN_' + s, s * 7.3, 5.2, 0.84, 0.84, 0, 3.9)
+    for (const x of [16.5, 20.5]) box('KIOSK_POST_' + x + '_' + s, x, 11 + s * 1.9, 0.15, 0.15, 0, 3.04)
     box('PALM_' + s, s * 4.5, 0.65, 0.8, 0.8, 0, 2.5)
     box('ROPE_S_' + s, s * 3.56, -6.1, 0.38, 3.8, 0, 1.2)
     box('ROPE_N_' + s, s * 3.56, -13.25, 0.38, 1.8, 0, 1.2)
@@ -401,7 +704,6 @@ test('All Manor nav edges stay clear of every solid architectural, garden, and f
   box('EAST_SIDEBOARD', 14.8, -13, 1.1, 4.5, 0, 1.6)
   box('ICE_BENCH', -14.7, -21.2, 1.5, 4.4, 0, 2.2)
   box('PREP_COUNTER', -11, -24.6, 5.4, 1.25, 0, 1.5)
-  box('WINE_CASK', -11, -22.2, 1.2, 0.84, 0, 1.4)
   box('MAIN_BREAKER_CAB', -15.1, -17, 0.72, 1.12, 0, 1.9)
   box('CART_W', -6.8, -7.8, 1.27, 0.8, 0, 1.5)
   box('CART_E', 9.2, -10.2, 1.27, 0.8, 0, 1.5)
@@ -423,22 +725,31 @@ test('All Manor nav edges stay clear of every solid architectural, garden, and f
   box('VIP_CAR', -12, 26, 4.6, 1.54, 0, 1.6)
   box('ESCORT_CAR', -9.2, 24.5, 4, 1.54, 0, 1.6)
 
+  // Sweep the full edge with nav's segment/box test. Expand each solid around
+  // the eye ray (1.4 m above feet) for a 0.3 m radius, 1.5 m tall pedestrian.
+  const solids = obs.map((o) => ({
+    id: o.name,
+    minX: o.minX - 0.3,
+    maxX: o.maxX + 0.3,
+    minZ: o.minZ - 0.3,
+    maxZ: o.maxZ + 0.3,
+    minY: o.minY - (1.5 - 1.4),
+    maxY: o.maxY + 1.4,
+  }))
   for (const e of level.edges) {
     const a = nodes.get(e.from)!,
       b = nodes.get(e.to)!
     const isStair = e.from.includes('MID') || e.to.includes('MID')
-    for (let i = 0; i <= 40; i++) {
-      const f = i / 40
-      const x = a[0] + (b[0] - a[0]) * f,
-        y = a[1] + (b[1] - a[1]) * f,
-        z = a[2] + (b[2] - a[2]) * f
-      if (y < 2.2) assert.ok(Math.hypot(x, z - 11) >= 2.5, `${e.from}->${e.to} clips fountain`)
-      for (const o of obs) {
-        if (isStair && (o.name.startsWith('UNDER_STAIR') || o.name.startsWith('2F_STAIR_HOLE'))) continue
-        if (y + 1.5 <= o.minY || y >= o.maxY) continue
-        const hit = x >= o.minX - 0.3 && x <= o.maxX + 0.3 && z >= o.minZ - 0.3 && z <= o.maxZ + 0.3
-        assert.equal(hit, false, `${e.from}->${e.to} clips ${o.name}`)
-      }
+    if (Math.min(a[1], b[1]) < 2.2) {
+      const dx = b[0] - a[0]
+      const dz = b[2] - a[2]
+      const lengthSq = dx * dx + dz * dz
+      const t = lengthSq ? Math.max(0, Math.min(1, (-a[0] * dx + (11 - a[2]) * dz) / lengthSq)) : 0
+      assert.ok(Math.hypot(a[0] + dx * t, a[2] + dz * t - 11) >= 2.5, `${e.from}->${e.to} clips fountain`)
+    }
+    for (const o of solids) {
+      if (isStair && (o.id.startsWith('UNDER_STAIR') || o.id.startsWith('2F_STAIR_HOLE'))) continue
+      assert.ok(hasLineOfSight(a, b, [o], Infinity), `${e.from}->${e.to} clips ${o.id}`)
     }
   }
 })

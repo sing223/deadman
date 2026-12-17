@@ -704,6 +704,13 @@ dialog label:has(input[type='checkbox']) {
   background: #ff9f1c33;
   color: #ffbf59;
 }
+.t-chip.condition {
+  border-color: #b5da77;
+}
+.t-chip.condition em {
+  color: #d2f796;
+  background: #acd54929;
+}
 .t-chip.dead {
   opacity: 0.62;
   border-color: #ffffff28;
@@ -892,7 +899,8 @@ body.m2:after {
   font-size: 13px;
   margin-top: 6px;
 }
-.m2 #device-tip {
+.m2 #device-tip,
+.m2 #clue-bubble {
   position: fixed;
   width: min(266px, calc(100vw - 16px));
   padding: 11px 14px;
@@ -916,6 +924,35 @@ body.m2:after {
 .m2 #device-tip div {
   color: #c7d6e5;
   margin-top: 5px;
+}
+.m2 #device-tip .tip-clue:empty {
+  display: none;
+}
+.m2 #device-tip .tip-clue {
+  border-top: 1px solid #ffd28a40;
+  margin-top: 8px;
+  padding-top: 7px;
+  color: #ffe4aa;
+}
+.m2 #clue-bubble {
+  border-color: #e3b765;
+  background: #101b2efa;
+}
+.m2 #clue-bubble strong {
+  display: block;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+.clue-card {
+  padding: 9px 12px;
+  margin: 10px 0;
+  border-left: 3px solid var(--gold);
+  background: #ffbc4714;
+  color: #ffe4aa;
+  border-radius: 4px;
+}
+.clue-card b {
+  color: var(--gold);
 }
 .m2 #panel h3 {
   font-size: 13px;
@@ -1305,8 +1342,46 @@ body.manor:after {
   max-width: 31vw;
   text-wrap: balance;
 }
-.manor #target-bar {
+.manor #target-bar,
+#phase-banner {
   left: 51%;
+}
+#phase-banner {
+  position: fixed;
+  top: calc(var(--pad) + 44px);
+  transform: translateX(-50%);
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 14px;
+  border: 1px solid;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 4px 12px #0004;
+  white-space: nowrap;
+  font-size: 13px;
+}
+#phase-banner[data-phase='FIREWORKS'] {
+  background: #372511f5;
+  color: #ffd28a;
+  border-color: #f6b341;
+}
+#phase-banner[data-phase='VIP_EVAC'] {
+  background: #451320f5;
+  color: #ffb2b5;
+  border-color: #ff5668;
+}
+#phase-time {
+  padding-left: 12px;
+  border-left: 1px solid #ffffff40;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+#phase-banner[data-phase='FIREWORKS'] #phase-time {
+  min-width: 6.8em;
+  text-align: center;
 }
 .manor #vision,
 .manor #home,
@@ -1399,6 +1474,10 @@ body.manor:after {
   }
 }
 @media (max-width: 1110px) {
+  #phase-banner {
+    left: 50%;
+    top: 116px;
+  }
   .manor #target-bar {
     left: 50%;
     top: 72px;
@@ -1420,6 +1499,9 @@ body.manor:after {
   }
 }
 @media (max-width: 950px) {
+  #phase-banner {
+    top: 162px;
+  }
   .manor #tools {
     top: 112px;
     bottom: auto;
@@ -1445,6 +1527,9 @@ body.manor:after {
   }
   .manor #target-bar {
     top: 62px;
+  }
+  #phase-banner {
+    top: 142px;
   }
   #view-switcher button {
     font-size: 10px;

@@ -67,28 +67,54 @@ function statue(box: Box, x: number, y: number, z: number) {
 }
 
 // Facades are drawn in local coordinates, with +Z pointing out into the gardens.
-function facade(width: number, entrance: boolean, b: Box, light: Box) {
+function facade(width: number, entrance: boolean, b: Box, light: Box, westDoor = false) {
   const count = width / 4
-  for (const s of sides) {
-    const gap = entrance ? 3 : 0
-    b(s * (width / 4 + gap / 2), 4, 0, width / 2 - gap, 8, 0.5, stone)
+  // West local X = world Z + 12. Leave the full 2 m gap open through the plinth.
+  const spans = westDoor
+    ? [
+        [-14, 1.4],
+        [3.4, 14],
+      ]
+    : entrance
+      ? [
+          [-16, -3],
+          [3, 16],
+        ]
+      : [[-width / 2, width / 2]]
+  for (const [a, c] of spans) {
+    b((a + c) / 2, 4, 0, c - a, 8, 0.5, stone)
+    b((a + c) / 2, 0.24, 0, c - a, 0.4, 0.87, cream)
   }
-  for (const y of [0.24, 3.94, 7.92]) {
+  if (westDoor) {
+    b(2.4, 5.7, 0, 2, 4.6, 0.5, stone)
+    for (const s of sides) {
+      b(2.4 + s * 1.14, 1.7, 0, 0.28, 3.4, 0.74, cream)
+      b(2.4 + s * 1.04, 1.7, 0, 0.08, 3.4, 0.82, gold)
+    }
+    for (let j = -6; j <= 6; j++) {
+      const y = 3.46 + 0.34 * Math.sqrt(1 - (j / 6) ** 2)
+      b(2.4 + j * 0.19, y + 0.07, 0, 0.2, 0.14, 1.26, j === 0 ? gold : ivory)
+      light(2.4 + j * 0.19, y - 0.03, 0, 0.19, 0.06, 1.22, amber)
+    }
+  }
+  for (const y of [3.94, 7.92]) {
     if (entrance && y < 4) {
       for (const s of sides) b(s * 9.5, y, 0, 13, 0.4, 0.87, cream)
     } else b(0, y, 0, width + 0.4, 0.4, 0.87, cream)
-    if (y > 3) b(0, y + 0.22, 0, width + 0.55, 0.085, 0.98, gold)
+    b(0, y + 0.21, 0, width + 0.55, 0.08, 0.98, gold)
   }
   for (let i = 0; i <= count; i++) {
     const x = 4 * i - width / 2
     if (!entrance || Math.abs(x) >= 3) {
-      b(x, 4, 0, 0.56, 8, 0.96, cream)
-      for (const y of [0.55, 3.58, 4.37, 7.58]) b(x, y, 0, 0.82, 0.33, 1.18, ivory)
-      b(x, 4, 0.52, 0.22, 6.85, 0.1, stone)
+      const start = westDoor && x === 2 ? 3.4 : 0
+      b(x, 4 + start / 2, 0, 0.56, 8 - start, 0.96, cream)
+      for (const y of [0.55, 3.58, 4.37, 7.58]) if (y > start) b(x, y, 0, 0.82, 0.33, 1.18, ivory)
+      b(x, 4 + start / 2, 0.52, 0.22, 6.85 - start, 0.1, stone)
     }
     if (i === count || (entrance && Math.abs(x + 2) < 3)) continue
     for (const h of [0.6, 4.55]) {
       const u = x + 2
+      if (westDoor && h < 4 && (u === 0 || u === 4)) continue
       b(u, h + 1.1, 0, 2.45, 2.32, 0.66, iron)
       for (let j = -5; j <= 5; j++) {
         const v = Math.sqrt(1 - (j / 5.5) ** 2)
@@ -115,32 +141,31 @@ function facade(width: number, entrance: boolean, b: Box, light: Box) {
   }
   if (entrance) {
     // Open grand double doors swung inward so guests walk cleanly through the archway.
-    b(0, 4.08, -0.06, 5.8, 0.32, 0.72, gold)
+    b(0, 4.09, -0.06, 5.8, 0.18, 0.72, gold)
     for (const side of sides) {
       b(side * 2.55, 2.02, -0.92, 0.16, 3.88, 1.56, iron)
       light(side * 2.48, 2.08, -0.92, 0.08, 3.3, 1.24, 0xff9b42)
       b(side * 2.55, 2.02, -1.66, 0.18, 3.9, 0.14, gold)
     }
-    b(0, 6.25, 0, 6, 3.5, 0.6, iron)
-    light(0, 6, 0.36, 5.6, 2.45, 0.15, amber)
-    for (let j = -3; j <= 3; j++) b(j * 0.8, 6, 0.46, 0.13, 2.58, 0.15, gold)
-    for (const x of [-4, -2.98, 2.98, 4]) {
-      b(x, 3.9, 2, 0.52, 7.8, 0.56, ivory)
-      for (const y of [0.36, 7.43]) {
-        b(x, y, 2, 0.82, 0.7, 0.82, cream)
-        b(x, y + 0.28, 2, 0.93, 0.12, 0.93, gold)
-      }
+    // French doors swung inward beneath the fanlight. Keep the gallery runner clear.
+    b(0, 7.5, 0, 4, 0.6, 0.52, iron)
+    for (let j = -10; j <= 10; j++) {
+      const h = 0.5 * Math.sqrt(1 - (j / 10.5) ** 2)
+      light(j * 0.19, 7.2 + h / 2, 0, 0.168, h, 0.58, amber)
+      b(j * 0.19, 7.25 + h, 0, 0.2, 0.1, 0.76, j === 0 ? gold : ivory)
     }
-    b(0, 7.88, 1, 10, 0.5, 3.4, ivory)
-    for (let j = 0; j < 10; j++) {
-      b(0, 8.2 + j * 0.18, 1, 10 - j * 0.98, 0.2, 3.47, stone)
-      b(0, 8.3 + j * 0.18, 1, 10.36 - j * 0.98, 0.095, 3.68, cream)
-    }
-    b(0, 8.89, 2.9, 0.92, 0.92, 0.14, gold, 0, 0, Math.PI / 4)
-    light(0, 8.89, 3, 0.54, 0.54, 0.12, ivory, 0, 0, Math.PI / 4)
     for (const s of sides) {
       b(s * 2.74, 2, 0.25, 0.4, 4, 0.66, iron)
       light(s * 2.74, 2.4, 0.66, 0.29, 1.2, 0.28, amber)
+      b(s * 2.5, 6, 0, 1, 3.6, 0.6, cream)
+      b(s * 2.17, 5.7, 0, 0.34, 3, 0.84, ivory)
+      for (const y of [4.37, 7.08]) b(s * 2.21, y, 0, 0.42, 0.2, 0.94, gold)
+      light(s * 2.6, 6, 0.49, 0.27, 0.72, 0.32, 0xffd78a)
+      for (const y of [5.6, 6.4]) b(s * 2.6, y, 0.49, 0.39, 0.09, 0.44, iron)
+      const x = s * 1.85
+      for (const z of [-1.2, -0.65, -0.1]) b(x, 5.7, z, 0.11, 2.98, 0.07, iron)
+      for (let j = 0; j <= 4; j++) b(x, 4.26 + j * 0.72, -0.65, 0.13, 0.08, 1.16, j % 2 ? iron : gold)
+      b(x - s * 0.11, 5.56, -1.11, 0.09, 0.34, 0.09, gold)
     }
   }
 }
@@ -194,6 +219,38 @@ function roof(b: Box, light: Box, g: Box) {
   }
   b(0, 11.98, -12, 0.78, 0.35, 0.78, gold)
   light(0, 12.24, -12, 0.34, 0.4, 0.34, ivory)
+
+  // VIP Private Restroom matching dark-blue slate mansard roof (X in [-22, -15.7], Z in [-12.6, -7.4]).
+  b(-18.95, 2.92, -10.0, 6.5, 0.16, 5.65, cream)
+  b(-18.95, 3.03, -10.0, 6.6, 0.06, 5.75, gold)
+  for (let i = 0; i < 6; i++) {
+    b(
+      -18.95 + i * 0.22,
+      3.16 + i * 0.18,
+      -10.0,
+      6.3 - i * 0.44,
+      0.2,
+      5.4 - i * 0.68,
+      i % 2 ? slate : 0x293959,
+    )
+  }
+  b(-17.8, 4.22, -10.0, 2.6, 0.09, 1.35, gold)
+
+  // Exterior Pump & Electrical Control Room matching slate hipped roof (X in [7.4, 12.6], Z in [8.2, 13.8]).
+  b(10.0, 2.74, 11.0, 5.56, 0.14, 5.96, cream)
+  b(10.0, 2.84, 11.0, 5.64, 0.06, 6.04, gold)
+  for (let i = 0; i < 6; i++) {
+    b(
+      10.0,
+      2.98 + i * 0.18,
+      11.0,
+      5.3 - i * 0.72,
+      0.2,
+      5.7 - i * 0.72,
+      i % 2 ? slate : 0x293959,
+    )
+  }
+  b(10.0, 4.02, 11.0, 0.85, 0.12, 1.25, gold)
 }
 
 function conduit(b: Box, x1: number, z1: number, x2: number, z2: number, color = 0x262e3d, stripe = gold) {
@@ -205,6 +262,44 @@ function conduit(b: Box, x1: number, z1: number, x2: number, z2: number, color =
   for (let d = 0.3; d < len; d += 0.65) {
     const f = d / len
     b(x1 + (x2 - x1) * f, 0.055, z1 + (z2 - z1) * f, 0.18, 0.012, 0.24, stripe, ang)
+  }
+}
+
+function hallConduits(b: Box) {
+  conduit(b, -14.7, -17.0, -10.2, -17.0)
+  conduit(b, -10.2, -17.0, -10.2, -7.8)
+  conduit(b, -10.2, -7.8, -7.6, -7.8)
+  conduit(b, -10.2, -17.0, -10.2, -18.2)
+  conduit(b, -10.2, -18.2, 7.8, -18.2)
+  conduit(b, 7.8, -18.2, 7.8, -10.2)
+  conduit(b, 7.8, -10.2, 8.2, -10.2)
+}
+
+function gardenConduits(b: Box) {
+  conduit(b, 9.0, 9.3, 6.2, 9.3, 0x1e6ea8, 0x62e1ff)
+  conduit(b, 6.2, 9.3, 2.0, 10.6, 0x1e6ea8, 0x62e1ff)
+  conduit(b, 11.2, 11.35, 2.0, 11.35, 0x272f40, gold)
+}
+
+function stageDesk(b: Box, light: Box) {
+  const x = 5.8,
+    z = -20.2,
+    cyan = 0x3fffff
+  b(x, 0.43, z - 0.02, 1.8, 0.86, 0.86, iron)
+  b(x, 0.96, z, 1.36, 0.19, 0.82, slate, 0, 0.23)
+  for (let j = -4; j <= 4; j++) {
+    const u = x + j * 0.14,
+      f = 0.11 * Math.sin(j * 2)
+    b(u, 1.056, z + 0.07, 0.045, 0.024, 0.39, iron, 0, 0.23)
+    b(u, 1.09 - f * 0.23, z + 0.07 + f, 0.084, 0.055, 0.065, silver, 0, 0.23)
+    light(u, 1.135, z - 0.24, 0.083, 0.047, 0.1, j % 2 ? cyan : amber, 0, 0.23)
+  }
+  for (const s of sides) {
+    const u = x + s * 0.78
+    for (const j of sides) b(u + j * 0.085, 0.97, z - 0.27, 0.04, 0.46, 0.06, silver)
+    b(u, 1, z - 0.27, 0.045, 0.36, 0.06, silver, 0, 0, 0.45)
+    b(u, 1.18, z - 0.2, 0.22, 0.19, 0.27, iron, 0, -0.16)
+    light(u, 1.21, z - 0.05, 0.16, 0.14, 0.05, s > 0 ? cyan : amber, 0, -0.16)
   }
 }
 
@@ -336,24 +431,26 @@ function hall(level: ManorLevel, b: Box, light: Box) {
   b(-14.7, 0.44, -21.2, 1.48, 0.88, 4.4, 0x455163)
   b(-14.66, 0.91, -21.2, 1.6, 0.1, 4.56, silver)
   b(-14.2, 0.96, -21.0, 0.16, 0.05, 1.25, iron) // recessed circular saw blade slot
-  // North-wall backstage catering prep counter & chilled display shelves.
+  // North-wall backstage catering prep counter with integrated stainless prep sink (WINE_SPILL) & champagne tray (EMETIC_VALVE).
   b(-11.0, 0.44, -24.6, 5.4, 0.88, 1.25, 0x455163)
   b(-11.0, 0.91, -24.6, 5.56, 0.1, 1.38, silver)
-  for (let i = 0; i < 4; i++) {
-    b(-12.8 + i * 1.15, 1.14, -24.6, 0.62, 0.36, 0.62, i % 2 ? ivory : 0x62809a)
+  // Left station: recessed stainless catering prep sink + tall chrome faucet + red shutoff wheel at x = -11.8.
+  b(-11.8, 0.962, -24.55, 1.46, 0.04, 0.88, iron)
+  b(-11.8, 0.985, -24.55, 1.3, 0.015, 0.72, 0x44b8f2)
+  b(-11.8, 1.22, -25.02, 0.09, 0.54, 0.09, silver)
+  b(-11.8, 1.47, -24.84, 0.09, 0.09, 0.4, silver)
+  b(-11.8, 1.4, -24.68, 0.08, 0.16, 0.08, gold)
+  b(-11.42, 1.07, -24.98, 0.08, 0.2, 0.08, iron)
+  ring(b, -11.42, 1.18, -24.98, 0.13, 0.045, 0.05, 0xff3b30, 10)
+  // Right station: silver champagne tray & 3 chilled champagne flutes right on the stainless counter at x = -9.4.
+  b(-9.4, 0.985, -24.42, 1.12, 0.04, 0.68, ivory)
+  b(-9.4, 1.01, -24.42, 1.04, 0.015, 0.6, silver)
+  for (const dx of [-0.26, 0, 0.26]) {
+    b(-9.4 + dx, 1.08, -24.42, 0.045, 0.14, 0.045, ivory)
+    b(-9.4 + dx, 1.21, -24.42, 0.13, 0.15, 0.13, gold)
+    light(-9.4 + dx, 1.3, -24.42, 0.145, 0.04, 0.145, 0xb1faff)
   }
-  // Catering wine cask cradle tucked north of Z_WINE_SLIP so nobody walks through it.
-  b(-11.0, 0.34, -22.2, 1.2, 0.68, 0.84, 0x5c3728)
-  b(-11.0, 0.72, -22.2, 1.28, 0.08, 0.9, gold)
 
-  // Visible high-voltage floor power conduits & junction boxes linking MAIN_BREAKER to CART_W & CART_E.
-  conduit(b, -14.7, -17.0, -10.2, -17.0)
-  conduit(b, -10.2, -17.0, -10.2, -7.8)
-  conduit(b, -10.2, -7.8, -7.6, -7.8)
-  conduit(b, -10.2, -17.0, -10.2, -18.2)
-  conduit(b, -10.2, -18.2, 7.8, -18.2)
-  conduit(b, 7.8, -18.2, 7.8, -10.2)
-  conduit(b, 7.8, -10.2, 8.2, -10.2)
   for (const [jx, jz] of [
     [-7.6, -7.8],
     [8.2, -10.2],
@@ -375,6 +472,39 @@ function railing(b: Box, x: number, z: number, len: number, alongZ = false) {
     const off = len * (i / n - 0.5),
       w = i % 4 ? 0.074 : 0.16
     b(x + (alongZ ? 0 : off), 4.72, z + (alongZ ? off : 0), w, 1.04, w, i % 4 ? iron : gold)
+  }
+}
+
+function stoneRail(b: Box, x: number, z: number, length: number, alongZ = false, baseY = 4.2) {
+  for (const [y, h, w, c] of [
+    [baseY + 0.08, 0.16, 0.22, stone],
+    [baseY + 0.89, 0.06, 0.24, gold],
+    [baseY + 0.96, 0.08, 0.28, ivory],
+  ])
+    b(x, y, z, alongZ ? w : length, h, alongZ ? length : w, c)
+  const n = Math.round(length / 0.4)
+  for (let i = 0; i < n; i++) {
+    const off = length * ((i + 0.5) / n - 0.5)
+    const u = alongZ ? x : x + off,
+      v = alongZ ? z + off : z
+    b(u, baseY + 0.51, v, 0.115, 0.7, 0.115, ivory)
+    b(u, baseY + 0.36, v, 0.19, 0.22, 0.19, cream)
+    b(u, baseY + 0.74, v, 0.17, 0.1, 0.17, cream)
+  }
+}
+
+function terrace(b: Box) {
+  b(0, 4.05, 4, 16, 0.3, 5, cream)
+  b(0, 4.02, 4, 16.1, 0.065, 5.1, gold)
+  b(0, 4.21, 3.85, 4, 0.02, 4.7, wine)
+  for (const s of sides) {
+    b(s * 1.9, 4.222, 3.85, 0.058, 0.008, 4.7, gold)
+    stoneRail(b, s * 7.9, 4, 4.8, true)
+    stoneRail(b, s * 5, 6.45, 6)
+    for (const x of [2.18, 5, 7.83]) {
+      b(s * x, 4.7, 6.45, 0.34, 1, 0.34, cream)
+      b(s * x, 5.23, 6.45, 0.36, 0.06, 0.36, gold)
+    }
   }
 }
 
@@ -475,6 +605,124 @@ function gallery(b: Box, light: Box) {
   b(0, 7.45, -15.1, 0.08, 0.08, 8.2, silver)
 }
 
+function portico(b: Box) {
+  for (const s of sides) {
+    for (const [x, z, w] of [
+      [2.98, 3.75, 0.82],
+      [4, 3.75, 0.82],
+      [7.3, 5.2, 0.84],
+    ]) {
+      b(s * x, 1.95, z, 0.53, 3.1, 0.53, cream)
+      b(s * x, 1.95, z, 0.53, 3.1, 0.53, ivory, Math.PI / 4)
+      for (const y of [0.22, 3.68]) b(s * x, y, z, w, 0.44, w, ivory)
+      for (const y of [0.47, 3.43]) b(s * x, y, z, w - 0.04, 0.06, w - 0.04, gold)
+      for (const y of [0.57, 3.33]) b(s * x, y, z, w - 0.11, 0.14, w - 0.11, stone)
+    }
+  }
+}
+
+function restroomInterior(b: Box, light: Box) {
+  // Checkered marble tiles + brass threshold at the arched west doorway into 1F west hall.
+  for (let i = 0; i < 10; i++)
+    for (let j = 0; j < 8; j++)
+      b(-21.5 + i * 0.6, -0.04, -12.1 + j * 0.6, 0.6, 0.08, 0.6, (i + j) % 2 ? ivory : 0x455168)
+  b(-15.8, 0.01, -9.6, 0.6, 0.02, 2, gold)
+
+  // Walnut vanity, inset porcelain basin, gold faucet & illuminated gilt mirror.
+  b(-18.8, 0.43, -11.4, 2.14, 0.86, 0.93, 0x55334a)
+  b(-18.8, 0.91, -11.4, 2.2, 0.1, 1, ivory)
+  b(-18.8, 0.966, -11.35, 0.92, 0.03, 0.54, silver)
+  b(-18.8, 0.984, -11.35, 0.75, 0.01, 0.38, 0x6be0ff)
+  b(-18.8, 1.06, -11.74, 0.08, 0.24, 0.08, gold)
+  b(-18.8, 1.16, -11.61, 0.09, 0.08, 0.32, gold)
+  b(-18.8, 1.81, -12.12, 2, 1.25, 0.12, gold)
+  b(-18.8, 1.81, -12.04, 1.78, 1.08, 0.06, 0x9fcedc)
+  for (const s of sides) {
+    light(-18.8 + s * 1.08, 1.81, -12.1, 0.11, 1.18, 0.19, 0xffe2ae)
+    b(-18.8 + s * 0.65, 0.68, -10.92, 0.29, 0.065, 0.07, gold)
+  }
+
+  // Open water-filled porcelain VIP toilet against the west wall (cistern, raised lid, rim & deep blue water bowl).
+  b(-21.24, 0.5, -8.8, 0.34, 1.0, 0.82, ivory)
+  b(-21.05, 0.84, -8.8, 0.06, 0.08, 0.2, gold)
+  // Raised porcelain lid propped against cistern so the open water bowl is unmistakable.
+  b(-21.02, 0.8, -8.8, 0.08, 0.56, 0.62, cream, 0, 0, -0.14)
+  b(-20.78, 0.2, -8.8, 0.54, 0.4, 0.44, cream)
+  b(-20.64, 0.42, -8.8, 0.92, 0.26, 0.72, ivory)
+  // Rim walls surrounding the open glowing blue water basin at (-20.64, 0.54, -8.8).
+  for (const s of sides) b(-20.64, 0.56, -8.8 + s * 0.29, 0.84, 0.08, 0.12, ivory)
+  b(-20.24, 0.56, -8.8, 0.12, 0.08, 0.68, ivory)
+  b(-21.02, 0.56, -8.8, 0.12, 0.08, 0.68, ivory)
+  light(-20.64, 0.54, -8.8, 0.64, 0.03, 0.46, 0x42d4ff)
+}
+
+function restroomAnnexWall(
+  wallName: string,
+  b: Box,
+  light: Box,
+) {
+  // Build restroom exterior walls in the same exteriorWalls groups as the main mansion so
+  // camera cutaway透视 hides the camera-facing south wall identically to the main building.
+  const wallBox = (cx: number, cz: number, w: number, d: number, windowed: boolean) => {
+    b(cx, 1.425, cz, w, 2.85, d, stone)
+    b(cx, 0.22, cz, w + 0.1, 0.44, d + 0.1, cream)
+    b(cx, 2.75, cz, w + 0.16, 0.22, d + 0.16, ivory)
+    b(cx, 2.62, cz, w + 0.18, 0.06, d + 0.18, gold)
+    if (windowed) {
+      const alongZ = d > w
+      b(cx, 1.62, cz, alongZ ? d * 0 + 0.48 : 2.1, 1.35, alongZ ? 2.1 : 0.48, iron)
+      light(cx, 1.62, cz, alongZ ? 0.52 : 1.82, 1.12, alongZ ? 1.82 : 0.52, amber)
+      b(cx, 1.62, cz, alongZ ? 0.56 : 0.09, 1.24, alongZ ? 0.09 : 0.56, iron)
+      b(cx, 0.92, cz, alongZ ? 0.62 : 2.34, 0.14, alongZ ? 2.34 : 0.62, ivory)
+    }
+  }
+  if (wallName === 'south') {
+    // REST_S: world (-19, -7.6) -> south local (x = -19, z = -7.6 - 1.75 = -9.35)
+    wallBox(-19.0, -9.35, 6.0, 0.4, true)
+  } else if (wallName === 'north') {
+    // REST_N: world (-19, -12.4) -> north local (x = 19, z = -25.75 - (-12.4) = -13.35)
+    wallBox(19.0, -13.35, 6.0, 0.4, false)
+  } else if (wallName === 'west') {
+    // REST_W: world (-21.8, -10.0) -> west local (x = -10 + 12 = 2.0, z = -15.75 - (-21.8) = 6.05)
+    wallBox(2.0, 6.05, 5.2, 0.4, true)
+  }
+}
+
+function launchPad(b: Box, light: Box) {
+  b(25.3, -0.04, 14.3, 7, 0.1, 5.8, cream)
+  b(25.3, 0.018, 14.3, 6.56, 0.016, 5.36, gold)
+  b(25.3, 0.032, 14.3, 6.38, 0.012, 5.18, 0x45526b)
+  for (const x of [22.08, 28.52])
+    for (const z of [11.68, 16.92]) {
+      b(x, 0.33, z, 0.15, 0.66, 0.15, iron)
+      for (const y of [0.22, 0.43]) b(x, y, z, 0.16, 0.08, 0.16, gold)
+      light(x, 0.68, z, 0.15, 0.09, 0.15, amber)
+    }
+  const colors = [gold, 0xff2559, 0x42eaff, 0xba74ff]
+  for (const x of [24.8, 26.4]) {
+    b(x, 0.18, 13.8, 1.1, 0.36, 2.6, iron)
+    for (const s of sides) {
+      b(x + s * 0.48, 0.59, 13.8, 0.11, 0.56, 2.6, slate)
+      b(x + s * 0.48, 0.88, 13.8, 0.12, 0.065, 2.6, gold)
+      for (let i = 0; i < 4; i++) {
+        const u = x + s * 0.19,
+          z = 12.9 + i * 0.6
+        const c = colors[s > 0 ? 3 - i : i]
+        b(u, 0.88, z, 0.33, 1.14, 0.33, c, 0, -0.13)
+        light(u, 1.43, z - 0.072, 0.35, 0.09, 0.35, c, 0, -0.13)
+        b(u, 1.455, z - 0.078, 0.24, 0.055, 0.24, iron, 0, -0.13)
+      }
+    }
+  }
+  b(23.5, 0.48, 14.5, 0.64, 0.96, 1.1, iron)
+  b(23.5, 1.04, 14.5, 0.58, 0.26, 1.03, slate, 0, 0, 0.34)
+  for (let i = -2; i <= 2; i++) {
+    b(23.37, 1.16, 14.5 + i * 0.19, 0.18, 0.09, 0.1, i ? silver : wine, 0, 0, 0.34)
+    light(23.63, 1.235, 14.5 + i * 0.19, 0.1, 0.06, 0.1, i ? amber : 0xff3066, 0, 0, 0.34)
+  }
+  b(23.5, 1.22, 14.5, 0.11, 0.16, 0.11, gold)
+}
+
 function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
   b(0, -0.72, 0, 64, 1.28, 64, 0x1c3440)
   b(0, -0.14, 0, 64, 0.2, 64, 0x195541)
@@ -483,36 +731,54 @@ function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
     b(0, -0.39, s * 31.95, 64, 0.09, 0.1, gold)
   }
 
-  // Clean stone garden walkways strictly following walkable exterior nav edges.
-  const nodes = new Map(level.nodes.map((n) => [n.id, n.pos]))
-  const skipPath = new Set(['N_P5', 'N_P6', 'N_P7', 'N_P9', 'N_GARDEN_POWER'])
-  for (const edge of level.edges) {
-    if (skipPath.has(edge.from) || skipPath.has(edge.to)) continue
-    const [x, , z] = nodes.get(edge.from)!,
-      [u, , v] = nodes.get(edge.to)!
-    if (Math.min(z, v) < 2 || Math.max(z, v) > 23) continue
-    const len = Math.hypot(u - x, v - z),
-      angle = Math.atan2(u - x, v - z)
-    const w = x === 0 && u === 0 ? 5.2 : 2.5
-    b((u + x) / 2, -0.032, (v + z) / 2, w, 0.06, len + 0.8, 0xb2a591, angle)
-    for (let j = 1; j < len; j++) {
-      b(
-        x + ((u - x) * j) / len,
-        0.001,
-        z + ((v - z) * j) / len,
-        w - 0.2,
-        0.006,
-        0.95,
-        j % 2 ? 0xd8cab2 : 0xced0c2,
-        angle,
-      )
+  // Unified classical checkered stone-tile courtyard plaza from West Pergola west line (-20.6) to East Kiosk east line (+21.9).
+  b(0.65, -0.058, 11.2, 42.8, 0.05, 18.6, 0x7d7669)
+  const tileCols = 34,
+    tileRows = 15
+  const tileW = 42.5 / tileCols,
+    tileD = 18.4 / tileRows
+  for (let ix = 0; ix < tileCols; ix++) {
+    const tx = -20.6 + (ix + 0.5) * tileW
+    for (let iz = 0; iz < tileRows; iz++) {
+      const tz = 2.0 + (iz + 0.5) * tileD
+      const border = ix === 0 || ix === tileCols - 1 || iz === 0 || iz === tileRows - 1
+      const c = border ? 0xb5aa96 : (ix + iz) % 2 ? 0xd8cdb9 : 0xc6baa6
+      b(tx, -0.022, tz, tileW - 0.035, 0.044, tileD - 0.035, c)
     }
   }
-  b(0, 0.01, 4, 3.64, 0.02, 4, wine)
+  // Short stone connectors only outside the unified front plaza (east to SE Fireworks Pad & south through gates to driveway).
+  const nodes = new Map(level.nodes.map((n) => [n.id, n.pos]))
+  for (const [from, to] of [
+    ['N_FIREWORKS_S', 'N_FIREWORKS'],
+    ['N_SE_PATH', 'N_FIREWORKS_S'],
+    ['N_WEST_DRIVE', 'N_GAS_TERRACE'],
+    ['N_FOUNTAIN_S', 'N_GATE_CROSS'],
+  ]) {
+    const [x, , z] = nodes.get(from)!,
+      [u, , v] = nodes.get(to)!
+    if (from === 'N_SE_PATH') {
+      // Connect east edge of courtyard (x=21.9) cleanly to SE fireworks pad.
+      b(22.4, -0.026, 16.3, 2.2, 0.048, 2.5, 0xc9bea9)
+      continue
+    }
+    if (from === 'N_WEST_DRIVE') {
+      b(-16.5, -0.026, 21.3, 2.8, 0.048, 2.4, 0xc9bea9)
+      continue
+    }
+    if (from === 'N_FOUNTAIN_S') {
+      b(0, -0.026, 21.3, 5.2, 0.048, 2.4, 0xc9bea9)
+      continue
+    }
+    const len = Math.hypot(u - x, v - z),
+      angle = Math.atan2(u - x, v - z)
+    b((u + x) / 2, -0.026, (v + z) / 2, 2.5, 0.048, len + 0.8, 0xc9bea9, angle)
+  }
+  // Crimson grand entrance carpet extending beneath the overhanging 2F terrace to N_FIREWORK_VIEW (z=6.6).
+  b(0, 0.008, 4.55, 3.84, 0.018, 5.1, gold)
+  b(0, 0.016, 4.55, 3.56, 0.014, 4.92, wine)
 
-  // Central Ornamental Fountain (basin outer radius 2.08m, octagonal plaza radius 5.0m).
-  for (let i = 0; i < 4; i++) b(0, -0.01, 11, 9.8, 0.04, 9.8, cream, (i * Math.PI) / 8)
-  for (const r of [3.55, 4.45]) ring(b, 0, 0.014, 11, r, 0.1, 0.01, gold, 32)
+  // Central Ornamental Fountain inlaid cleanly onto the square courtyard pavers (no jagged star corners!).
+  for (const r of [3.55, 4.45]) ring(b, 0, 0.012, 11, r, 0.1, 0.01, gold, 32)
   for (const [r, h, y, c] of [
     [2.02, 0.24, 0.12, stone],
     [1.88, 0.39, 0.36, cream],
@@ -533,9 +799,9 @@ function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
   }
   ring(light, 0, 1.55, 11, 0.72, 0.14, 0.08, 0x73efff)
 
-  // Exterior Garden Pump & Electrical Control Room (庄园水电控制室: X in [7.4, 12.6], Z in [8.2, 13.8]).
-  b(10.0, -0.015, 11.0, 5.2, 0.08, 5.6, 0x525d6e) // interior utility concrete floor
-  b(7.2, 0.01, 11.0, 0.6, 0.04, 2.4, gold) // open doorway threshold
+  // Exterior Garden Pump & Electrical Control Room (庄园水电控制室: X in [7.4, 12.6], Z in [8.2, 13.8]; roof lives in roofGroup!).
+  b(10.0, -0.01, 11.0, 5.2, 0.06, 5.6, 0x525d6e) // interior utility concrete floor
+  b(7.2, 0.01, 11.0, 0.6, 0.03, 2.4, gold) // open doorway threshold
   for (const a of level.blockers) {
     if (!a.id.startsWith('CTRL_')) continue
     const w = a.maxX - a.minX,
@@ -545,30 +811,20 @@ function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
       z = a.minZ + d / 2
     b(x, h / 2, z, w, h, d, stone)
     b(x, 0.22, z, w + 0.08, 0.44, d + 0.08, cream)
-    b(x, h + 0.08, z, w + 0.16, 0.18, d + 0.16, slate)
-    b(x, h + 0.2, z, w + 0.18, 0.06, d + 0.18, gold)
+    b(x, h + 0.06, z, w + 0.12, 0.12, d + 0.12, cream)
   }
   // Open West arched doorway lintel & corner limestone pilasters.
   b(7.6, 2.46, 11.0, 0.44, 0.3, 2.55, cream)
-  b(7.6, 2.7, 11.0, 0.56, 0.18, 5.76, slate)
   for (const cx of [7.6, 12.4])
     for (const cz of [8.4, 13.6]) b(cx, 1.32, cz, 0.52, 2.64, 0.52, cream)
-  // Open iron-ribbed skylight roof framing (keeps both control room switches crystal clear & clickable with zero extra draw calls!).
-  for (const dz of [-1.6, -0.55, 0.55, 1.6]) b(10.0, 2.72, 11.0 + dz, 4.9, 0.08, 0.09, iron)
-  for (const dx of [-1.4, 0, 1.4]) b(10.0 + dx, 2.74, 11.0, 0.09, 0.07, 5.2, gold)
-  light(10.0, 2.52, 11.0, 0.9, 0.1, 0.4, 0xffe49c)
+  light(10.0, 2.42, 11.0, 0.9, 0.1, 0.4, 0xffe49c)
 
-  // Fountain Pump Valve assembly inside Control Room (9.0, 0, 9.1) + pressurized blue-brass water pipe to fountain!
+  // Fountain Pump Valve assembly inside Control Room (9.0, 0, 9.1).
   b(9.0, 0.55, 8.95, 1.15, 1.1, 0.55, 0x26547c)
   b(9.0, 1.16, 8.95, 0.5, 0.22, 0.4, gold)
   b(9.0, 0.72, 9.3, 0.24, 0.24, 0.28, iron)
   ring(b, 9.0, 0.78, 9.48, 0.28, 0.075, 0.09, 0xff473d, 12)
   b(9.0, 0.78, 9.48, 0.54, 0.07, 0.07, gold)
-  // Visible blue-brass pressure water main running from Control Room straight into the Fountain basin!
-  conduit(b, 9.0, 9.3, 6.2, 9.3, 0x1e6ea8, 0x62e1ff)
-  conduit(b, 6.2, 9.3, 2.0, 10.6, 0x1e6ea8, 0x62e1ff)
-  // Visible armoured electrical conduit running from GARDEN_POWER (11.6, 11.0) straight into the Fountain basin!
-  conduit(b, 11.2, 11.35, 2.0, 11.35, 0x272f40, gold)
 
   function lamp(x: number, z: number, y = 0) {
     b(x, y + 1.4, z, 0.14, 2.8, 0.14, iron)
@@ -610,6 +866,7 @@ function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
   for (const s of sides) {
     for (const z of [4.8, 17.4]) for (const x of [4.5, 11.8, 21.4, 29.6]) lamp(x * s, z)
     for (const z of [-27, -18, -9, 0]) {
+      if (s === -1 && z === -9) continue
       lamp(s * 20, z)
       hedge(s * 18.5, z, 1.3, 7.6)
     }
@@ -619,6 +876,7 @@ function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
     }
     for (let i = 0; i < 8; i++) {
       const z = -28.6 + i * 6.4
+      if (s === 1 && z >= 8) continue
       for (const x of [24.5, 29.8]) {
         const k = 1 + 0.22 * Math.cos(i * 3.73 + x)
         b(x * s, 0.83, z, 0.56, 1.8, 0.56, 0x594337)
@@ -653,9 +911,7 @@ function garden(level: ManorLevel, b: Box, light: Box, canopy: Box) {
       b(u, 1.14 + i * 0.43, z, 1.38 - i * 0.34, 0.54, 1.38 - i * 0.34, 0x238553)
   }
 
-  // West Smoking Pergola Pavilion & East Iron Sentry Kiosk (open interior — NO center pole!).
-  b(-16.5, -0.03, 11.5, 8.2, 0.1, 7.0, 0xb59984)
-  b(18.5, -0.026, 11, 6.8, 0.09, 6.0, 0xaba69d)
+  // West Smoking Pergola Pavilion & East Iron Sentry Kiosk (standing cleanly on the unified square pavers!).
   for (const s of sides) {
     for (const j of sides) {
       const x = -16.5 + s * 3.45,
@@ -850,7 +1106,10 @@ function lampGlows(scene: T.Scene) {
   for (const s of sides) {
     for (const z of [4.8, 17.4])
       for (const x of [4.5, 11.8, 21.4, 29.6]) lights.push([s * x, 2.93, z, 4.5])
-    for (const z of [-27, -18, -9, 0]) lights.push([s * 20, 2.93, z, 4.5])
+    for (const z of [-27, -18, -9, 0]) {
+      if (s === -1 && z === -9) continue
+      lights.push([s * 20, 2.93, z, 4.5])
+    }
   }
   for (const x of [-30, -19, -14, -4, 4, 14, 22, 30]) lights.push([x, 3.98, 20.6, 5.4])
   const gardenCount = lights.length
@@ -859,7 +1118,10 @@ function lampGlows(scene: T.Scene) {
       for (let j = -14; j <= 14; j += 4) {
         if (s === 1) lights.push([j, y, -26.33, 6], [j, y, 2.34, 6])
       }
-      for (let j = -24; j <= 0; j += 4) lights.push([16.33 * s, y, j, 6])
+      for (let j = -24; j <= 0; j += 4) {
+        if (s === -1 && y === 2 && (j === -12 || j === -8)) continue
+        lights.push([16.33 * s, y, j, 6])
+      }
     }
   const mesh = new T.InstancedMesh(
     new T.PlaneGeometry(),
@@ -896,6 +1158,7 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
   const roofGroup = group(scene),
     floor1Group = group(scene),
     floor2Group = group(scene),
+    terraceGroup = group(scene),
     gardenGroup = group(scene)
   const balconyRailIntact = group(floor2Group),
     balconyRailBroken = group(floor2Group)
@@ -912,13 +1175,24 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     const solid = makeBatch(parent),
       lights = makeBatch(parent, lit)
     fn(solid.box, lights.box)
-    staticMeshes.push(solid.build(), lights.build(false, false))
+    const mesh = solid.build()
+    staticMeshes.push(mesh, lights.build(false, false))
+    return mesh
   }
   for (const [name, wall] of Object.entries(exteriorWalls)) {
-    scenery(wall, (b, l) => facade(name === 'east' || name === 'west' ? 28 : 32, name === 'south', b, l))
+    scenery(wall, (b, l) => {
+      facade(name === 'east' || name === 'west' ? 28 : 32, name === 'south', b, l, name === 'west')
+      restroomAnnexWall(name, b, l)
+    })
+  }
+  // Share the mutually exclusive exterior and interior glass batches.
+  function frenchPanes(b: Box) {
+    for (const s of sides)
+      b(s * 1.85, 5.7, exteriorWalls.south.position.z - 0.65, 0.045, 2.9, 1.08, 0x8abace)
   }
   const dome = makeBatch(roofGroup, glass)
   scenery(roofGroup, (b, l) => roof(b, l, dome.box))
+  frenchPanes(dome.box)
   staticMeshes.push(dome.build(false, false))
 
   // Wall-mounted electrical switchboards facing inward (+X for MAIN_BREAKER, -X for GARDEN_POWER).
@@ -928,15 +1202,34 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     for (let i = 0; i < 4; i++) b(x + facing * 0.43, 0.7 + i * 0.17, z, 0.06, 0.08, 0.56, iron)
   }
 
-  scenery(floor1Group, (b, l) => {
+  let hallConduitCount = 0
+  const floor1Solid = scenery(floor1Group, (b, l) => {
     hall(level, b, l)
+    restroomInterior(b, l)
+    stageDesk(b, l)
     cabinet(b, -15.1, -17.0, 1)
+    // Emit floor wiring last so normal view hides conduits cleanly while Reaper Vision reveals them (0 extra draw calls).
+    hallConduits((...args) => {
+      b(...args)
+      hallConduitCount++
+    })
   })
   scenery(floor2Group, gallery)
+  const terraceSolid = makeBatch(terraceGroup)
+  terrace(terraceSolid.box)
+  staticMeshes.push(terraceSolid.build(false, true))
   const canopy = makeBatch(gardenGroup)
-  scenery(gardenGroup, (b, l) => {
+  let gardenConduitCount = 0
+  const gardenSolid = scenery(gardenGroup, (b, l) => {
     garden(level, b, l, canopy.box)
+    portico(b)
+    launchPad(b, l)
     cabinet(b, 11.82, 11.0, -1)
+    // Emit courtyard water/power conduits last so normal view hides them while Reaper Vision reveals them.
+    gardenConduits((...args) => {
+      b(...args)
+      gardenConduitCount++
+    })
   })
   const pergola = canopy.build(false)
   const glow = lampGlows(scene)
@@ -959,7 +1252,7 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
         s * 0.48,
         0.28,
       )
-  staticMeshes.push(rail.build(), broken.build())
+  staticMeshes.push(rail.build(false, true), broken.build(false, true))
 
   const halos = indicators(scene, level)
   staticMeshes.push(halos.rings)
@@ -995,6 +1288,59 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     parent.add(m)
     return m
   }
+
+  // Pivot loose center terrace balustrade at floor level (y=4.2) so it rocks & tips outward cleanly when loosened.
+  const terraceRailIntact = prop(terraceGroup, 0, 4.2, 6.45, (b) => {
+    stoneRail(b, 0, 0, 4, false, 0)
+    // Subtle loose brass anchor bolts at both joints inviting inspection.
+    for (const s of sides) {
+      b(s * 1.94, 0.16, 0.12, 0.14, 0.07, 0.09, iron)
+      b(s * 1.94, 0.88, 0.12, 0.14, 0.07, 0.09, iron)
+    }
+  })
+  const terraceRailBroken = prop(terraceGroup, 0, 0, 6.45, (b) => {
+    for (const s of sides) {
+      b(s * 1.73, 4.28, 0, 0.54, 0.16, 0.22, stone)
+      b(s * 1.83, 4.56, 0, 0.18, 0.5, 0.18, ivory, 0, 0, s * 0.23)
+      b(s * 1.61, 4.41, -0.07, 0.24, 0.19, 0.2, cream, 0, 0, -s * 0.41)
+      b(s * 1.74, 4.95, 0, 0.67, 0.08, 0.24, gold, 0, 0, s * 0.67)
+      b(s * 1.2, 4.29, -0.34, 0.25, 0.18, 0.21, cream, 0.58)
+    }
+  })
+  // Tabletop lime-green cleaning agent bottle beside the champagne flutes on the north prep counter.
+  const emeticBottle = prop(floor1Group, -10.12, 0.96, -24.42, (b) => {
+    b(0, 0.2, 0, 0.22, 0.4, 0.22, 0x62eb2f)
+    b(0, 0.21, 0.115, 0.18, 0.16, 0.02, ivory)
+    b(0, 0.44, 0, 0.1, 0.12, 0.1, 0x268c3e)
+    b(0, 0.52, 0, 0.07, 0.06, 0.07, gold)
+  })
+  const emeticDrip = bulb(floor1Group, -9.65, 1.32, -24.42, 0.065, 0.14, 0.065, 0xadff22)
+  const prepSinkStream = prop(
+    floor1Group,
+    -11.8,
+    0.96,
+    -24.45,
+    (b) => {
+      b(0, 0.22, -0.23, 0.07, 0.42, 0.07, 0x7ef2ff)
+      b(0, 0.04, 0.35, 0.86, 0.05, 0.28, 0x63e4ff)
+      b(0, -0.42, 0.52, 0.56, 0.92, 0.07, 0x74ecff)
+    },
+    lit,
+  )
+  const restroomStream = prop(
+    floor1Group,
+    -18.8,
+    0.96,
+    -11.35,
+    (b) => {
+      b(0, 0.12, -0.14, 0.06, 0.24, 0.06, 0x80f3ff)
+      b(0, 0.04, 0.34, 0.72, 0.05, 0.26, 0x5fe2ff)
+      b(0, -0.44, 0.48, 0.52, 0.9, 0.06, 0x72ebff)
+    },
+    lit,
+  )
+  const stageStrobe = bulb(floor1Group, 5.8, 0.74, -19.77, 1.46, 0.11, 0.04, 0x3fffff)
+  const fireworksBeacon = bulb(gardenGroup, 23.5, 1.36, 14.5, 0.18, 0.15, 0.18, 0x39f1a4)
 
   // Crystal chandelier hanging from central 2F ceiling pulley (0, 7.65, -11).
   const chandelier = group(floor1Group, 0, 7.0, -11)
@@ -1097,15 +1443,10 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     puddle(floor1Group, 'Z_CART_E_SPILL', 0x4ebefe),
     puddle(gardenGroup, 'Z_FOUNTAIN', 0x158bea),
   ]
-  const redWine = puddle(floor1Group, 'Z_WINE_SLIP', 0xcd092b)
+  const prepSinkPuddle = puddle(floor1Group, 'Z_WINE_SLIP', 0x4bc8ff)
   const oil = puddle(gardenGroup, 'Z_GATE_ROAD', 0x1a0d35, 'GATE_OIL')
+  const restroomPuddle = puddle(floor1Group, 'Z_RESTROOM', 0x42ccff)
 
-  // Catering wine cask perched on its stand at (-11, 0.74, -22.2) — tilts south into Z_WINE_SLIP when triggered.
-  const cask = prop(floor1Group, -11, 0.76, -22.2, (b) => {
-    b(0, 0.24, 0, 0.54, 0.48, 0.72, 0x7c2231)
-    for (const dz of [-0.22, 0.22]) b(0, 0.24, dz, 0.57, 0.5, 0.07, gold)
-    b(0, 0.24, 0.39, 0.12, 0.12, 0.12, gold)
-  })
   // Ice-carving circular blade & translucent amber safety hood integrated into the backstage bench.
   const blade = prop(floor1Group, -14.2, 0.96, -21, (b) => {
     for (let j = 0; j < 15; j++)
@@ -1125,7 +1466,9 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
   }
   swan.box(-14.66, 2.26, -22.36, 0.32, 0.22, 0.42, 0xa9faff)
   swan.box(-14.66, 1.22, -23.08, 0.84, 0.56, 0.52, 0x8ef2ff)
-  staticMeshes.push(swan.build(false))
+  frenchPanes(swan.box)
+  const interiorGlass = swan.build(false)
+  staticMeshes.push(interiorGlass)
 
   // Status LEDs & animated arcs for MAIN_BREAKER, GARDEN_POWER, plus live floor junction arcs!
   const makeArc = (parent: T.Group, x: number, y: number, z: number, rotY = 0, radius = 0.85) => {
@@ -1305,8 +1648,14 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     shot: GameCameraRequest | null,
     elapsed: number,
     simple: boolean,
+    vision = true,
   ) {
     glow.mesh.count = roofGroup.visible ? glow.mesh.instanceMatrix.count : glow.gardenCount
+    interiorGlass.count =
+      interiorGlass.instanceMatrix.count - (exteriorWalls.south.visible ? 0 : sides.length)
+    // Conduits appear ONLY in Reaper Vision and stay cleanly hidden in normal view.
+    floor1Solid.count = floor1Solid.instanceMatrix.count - (vision ? 0 : hallConduitCount)
+    gardenSolid.count = gardenSolid.instanceMatrix.count - (vision ? 0 : gardenConduitCount)
     pergola.visible = shot?.deathType !== 'explode'
     const dev = (id: string) => sim.devices.get(id)!
     const live = (id: string) => dev(id).activeUntil >= Math.max(0, sim.last)
@@ -1324,6 +1673,31 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     }
     balconyRailIntact.visible = !sim.railingBroken
     balconyRailBroken.visible = sim.railingBroken
+    const railAge = age('TERRACE_RAIL')
+    const railTipping = sim.terraceRailBroken && railAge >= 0 && railAge < 0.24
+    terraceRailIntact.visible = !sim.terraceRailBroken || railTipping
+    terraceRailIntact.rotation.x = railTipping
+      ? 0.45 * smooth(railAge, 0, 0.24) + (simple ? 0 : 0.04 * Math.sin(railAge * 85))
+      : 0
+    terraceRailBroken.visible = sim.terraceRailBroken && !railTipping
+    // Tabletop cleaning bottle tips sideways onto the champagne flutes when EMETIC_VALVE triggers.
+    const bottleTip = dev('EMETIC_VALVE').used ? smooth(age('EMETIC_VALVE'), 0, 0.35) : 0
+    emeticBottle.position.set(-10.12 + 0.16 * bottleTip, 0.96 + 0.24 * bottleTip, -24.42)
+    emeticBottle.rotation.z = -1.2 * bottleTip
+    emeticDrip.visible = !!sim.champagneTainted && !sim.champagneTainted.served && bottleTip > 0.55
+    emeticDrip.position.y = 1.32 - 0.17 * ((time * 3.2) % 1)
+    const pulse = simple ? 1 : Math.sin(time * 9)
+    stageStrobe.visible = live('STAGE_CONSOLE')
+    stageStrobe.material.color.setHex(pulse > 0 ? 0x3fffff : amber)
+    stageStrobe.scale.y = 0.12 + 0.06 * pulse
+    fireworksBeacon.material.color.setHex(
+      sim.activePhase?.id === 'FIREWORKS' ? (pulse > 0 ? gold : 0xff31bd) : 0x39f1a4,
+    )
+    const wet = sim.wetZones.has('Z_RESTROOM')
+    const restroomLive = live('RESTROOM_TRAP')
+    restroomPuddle.set(wet ? 0.88 : 0, false)
+    restroomStream.visible = restroomLive
+    restroomStream.scale.x = 1 + (simple ? 0 : 0.12 * Math.sin(time * 18))
     const drop = smooth(age('CHANDELIER_DROP'), 0.16, 0.66)
     chandelier.position.y = 7.0 - 6.28 * drop
     chandelier.rotation.z = drop * 0.14
@@ -1373,8 +1747,10 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     blade.rotation.z = time * 16
     hood.position.y = 1.06 + 1.56 * smooth(age('SAW_GUARD'), 0, 0.37)
     hood.visible = age('SAW_GUARD') < 0.37
-    cask.rotation.x = dev('WINE_SPILL').used ? 0.72 : 0
-    redWine.set(live('WINE_SPILL') ? smooth(age('WINE_SPILL'), 0, 0.33) : 0)
+    const prepSinkLive = live('WINE_SPILL')
+    prepSinkStream.visible = prepSinkLive
+    prepSinkStream.scale.x = 1 + (simple ? 0 : 0.12 * Math.sin(time * 17))
+    prepSinkPuddle.set(prepSinkLive ? smooth(age('WINE_SPILL'), 0, 0.33) : 0)
     cloud.visible = live('GAS_VALVE')
     cloud.rotation.y = time * 0.6
     cloud.position.y = 0.73 + 0.16 * Math.sin(time * 3)
@@ -1412,11 +1788,17 @@ export function buildManorScene(scene: T.Scene, level: ManorLevel) {
     exteriorWalls,
     floor1Group,
     floor2Group,
+    terraceGroup,
     gardenGroup,
     balconyRailIntact,
     balconyRailBroken,
+    terraceRailIntact,
+    terraceRailBroken,
     chandelier,
     halos,
     sync,
+    conduitsVisible: () =>
+      floor1Solid.count === floor1Solid.instanceMatrix.count &&
+      gardenSolid.count === gardenSolid.instanceMatrix.count,
   }
 }

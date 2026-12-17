@@ -6,14 +6,16 @@ function decal(scene: T.Scene, upper: boolean) {
   const canvas = document.createElement('canvas')
   const size = upper ? 512 : 1024,
     w = upper ? 32 : 64,
-    d = upper ? 28 : 64,
-    z = upper ? -12 : 0
+    d = upper ? 32 : 64,
+    z = upper ? -9.5 : 0
   canvas.width = canvas.height = size
   const ctx = canvas.getContext('2d')!
   const u = (x: number) => Math.round((x / w + 0.5) * size)
   const v = (a: number) => Math.round(((a - z) / d + 0.5) * size)
   if (upper) {
-    ctx.rect(0, 0, size, size)
+    // Share one texture between the gallery and the overhang, clipping the atrium and wings.
+    ctx.rect(u(-15.5), 0, u(15.5) - u(-15.5), v(1.5))
+    ctx.rect(u(-8), v(1.5), u(8) - u(-8), size - v(1.5))
     ctx.rect(u(-8.5), v(-19.5), u(8.5) - u(-8.5), v(-2.5) - v(-19.5))
     ctx.clip('evenodd')
   }
@@ -60,6 +62,9 @@ const blood = [0xbd1128, 0x810a21, 0xdd1b39, 0x680f19, 0xffebc4]
 const fire = [0xff6e19, 0xffbc2d, 0xffea84, 0x28272f, 0x211d20, 0xbc0f2a, 0xffe3ce]
 const spark = [0x64eaff, 0xffea77, 0x251f29, 0xff7e31]
 const wood = [0xb27237, 0x885331, 0xf3bb4b, 0xa4efff]
+const marble = [0xfff4d4, 0xc7ad90, 0xffedcb, 0xf7b44c]
+const water = [0x76ebff, 0xcff8ff, 0x38b9f5, 0xffffff]
+const stars = [0xff315f, 0xffca35, 0x49efff, 0xc15aff, 0xff61bd, 0xfff4bc]
 const dust = [0xb3a690, 0xc9c1b9, 0x9b968a]
 const tau = 2 * Math.PI
 const capacity = 1536
@@ -68,6 +73,7 @@ const enum Motion {
   Blood,
   Float,
   Splinter,
+  Firework,
 }
 
 export function createManorEffects(scene: T.Scene) {
@@ -223,7 +229,43 @@ export function createManorEffects(scene: T.Scene) {
     if (q.particles) scatter(x, 0.15, z, 40, dust, 2)
   }
   function shatterWood(p: T.Vector3, d: T.Vector3, q: Quality) {
-    if (q.particles) scatter(8.5, p.y, p.z, 28, wood, 3, d)
+    if (!q.particles) return
+    if (p.z > 0) scatter(p.x, p.y, 6.45, 36, marble, 3, d)
+    else scatter(8.5, p.y, p.z, 28, wood, 3, d)
+  }
+  function fireworkTrail(x: number, y: number, z: number, q: Quality) {
+    if (!q.particles) return
+    emit(x, y, z, 0, 1.6, 0, 0xfff8bf, 0.24, 0.28, Motion.Firework)
+    for (let i = 0; i < (q.simple ? 1 : 3); i++)
+      emit(x, y, z, rand() - 0.5, -rand(), rand() - 0.5, 0xffb32c, 0.14, 0.55, Motion.Firework)
+  }
+  function fireworkBurst(x: number, y: number, z: number, q: Quality) {
+    if (!q.particles) return
+    // Distribute rays on a sphere. Slower sparks trace each bright tip back to the core.
+    const rays = q.simple ? 18 : 48
+    const spin = rand() * tau
+    for (let i = 0; i < rays; i++) {
+      const a = spin + i * 2.399963
+      const up = (2 * i + 1) / rays - 1
+      const r = Math.sqrt(1 - up * up)
+      const speed = 5.5 + 2.5 * rand()
+      const tint = stars[i % stars.length]
+      for (let j = 0; j < 4; j++) {
+        const v = speed * (1 - j * 0.16)
+        emit(
+          x,
+          y,
+          z,
+          Math.cos(a) * r * v,
+          up * v,
+          Math.sin(a) * r * v,
+          j === 3 ? 0xffd060 : tint,
+          0.26 - j * 0.04,
+          1.48 - j * 0.2,
+          Motion.Firework,
+        )
+      }
+    }
   }
   function skullSmash(p: T.Vector3, q: Quality) {
     if (!q.particles) return
@@ -236,13 +278,45 @@ export function createManorEffects(scene: T.Scene) {
     stain(p.x, p.z, 1.94, 80, false, true)
     scatter(p.x, 0.66, p.z, 110, fire, 9.1)
   }
-  function step(dt: number) {
+  function waterSplash(p: T.Vector3, q: Quality, strong = false) {
+    if (!q.particles) return
+    const n = q.simple ? (strong ? 10 : 4) : strong ? 28 : 9
+    for (let i = 0; i < n; i++) {
+      const a = rand() * tau,
+        r = (0.18 + 0.82 * rand()) * (strong ? 2.4 : 1.15)
+      emit(
+        p.x + (rand() - 0.5) * 0.25,
+        p.y,
+        p.z + (rand() - 0.5) * 0.25,
+        Math.sin(a) * r,
+        (strong ? 1.8 : 1.0) + rand() * (strong ? 2.2 : 1.3),
+        Math.cos(a) * r,
+        water[i % water.length],
+        (strong ? 0.075 : 0.055) + rand() * 0.04,
+        0.55 + rand() * 0.45,
+        Motion.Ballistic,
+      )
+    }
+  }
+  function step(dt: number, skyDt = dt) {
     for (let i = count - 1; i >= 0; i--) {
       const p = slots[i]
-      p.age += dt
+      const firework = p.mode === Motion.Firework
+      const elapsed = firework ? skyDt : dt
+      if (!elapsed) continue
+      p.age += elapsed
       if (p.age >= p.life) {
         slots[i] = slots[--count]
         slots[count] = p
+        continue
+      }
+      if (firework) {
+        p.vx *= 0.985
+        p.vy = p.vy * 0.985 - 2.6 * elapsed
+        p.vz *= 0.985
+        p.x += p.vx * elapsed
+        p.y += p.vy * elapsed
+        p.z += p.vz * elapsed
         continue
       }
       const floating = p.mode === Motion.Float
@@ -251,10 +325,11 @@ export function createManorEffects(scene: T.Scene) {
       p.z += p.vz * dt
       const upper =
         p.y >= 4.2 &&
-        Math.abs(p.x) <= 15.5 &&
-        p.z >= -25.5 &&
-        p.z <= 1.5 &&
-        (Math.abs(p.x) >= 8.5 || p.z <= -19.5 || p.z >= -2.5)
+        ((Math.abs(p.x) <= 8 && p.z > 1.5 && p.z <= 6.5) ||
+          (Math.abs(p.x) <= 15.5 &&
+            p.z >= -25.5 &&
+            p.z <= 1.5 &&
+            (Math.abs(p.x) >= 8.5 || p.z <= -19.5 || p.z >= -2.5)))
       p.y += p.vy * dt
       const ground = upper ? 4.2 : 0
       if (!floating && p.y <= ground + 0.04) {
@@ -270,9 +345,9 @@ export function createManorEffects(scene: T.Scene) {
       }
     }
   }
-  function draw(q: Quality, upstairs: boolean) {
+  function draw(q: Quality, upperVisible: boolean) {
     decal1F.draw(q.particles)
-    decal2F.draw(q.particles && upstairs)
+    decal2F.draw(q.particles && upperVisible)
     let n = 0
     if (q.particles)
       for (let i = 0; i < count; i++) {
@@ -301,8 +376,11 @@ export function createManorEffects(scene: T.Scene) {
     smoke,
     dustCloud,
     shatterWood,
+    fireworkBurst,
+    fireworkTrail,
     skullSmash,
     explosionBurst,
+    waterSplash,
     cigar,
     clear,
     step,

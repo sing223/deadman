@@ -17,6 +17,7 @@ export interface DeathEffects {
   shatterWood?(pos: T.Vector3, dir: T.Vector3, q: Quality): void
   skullSmash?(pos: T.Vector3, q: Quality): void
   explosionBurst?(pos: T.Vector3, q: Quality): void
+  waterSplash?(pos: T.Vector3, q: Quality, strong?: boolean): void
 }
 
 // All coordinates handed to Rapier are world-space. Each victim has its own local
@@ -254,6 +255,8 @@ export function animateDeath(
       if (type === 'fall_smash') {
         opts?.onRailingBreak?.()
         fx.shatterWood?.(start.clone().setY(start.y + 0.95), impulse.clone().normalize(), q)
+      } else if (type === 'drown') {
+        fx.waterSplash?.(start.clone().setY(0.15), q, true)
       } else {
         detach = cutFaces(fig, type)
         if (type === 'explode' && fx.explosionBurst) fx.explosionBurst(start.clone(), q)
@@ -308,6 +311,52 @@ export function animateDeath(
         nodes[1].localToWorld(p)
         normal.set(ticks % 2 ? 0.85 : -0.85, 0.28, 0.45).normalize()
         fx.spray(p, normal, t < 0.45)
+      }
+    }
+    if (type === 'drown') {
+      // Three-beat restroom slip-and-drown: slip across wet marble -> forehead slams top rim -> head plunges DOWN into open bowl.
+      const toBowl = source.clone().sub(start)
+      toBowl.y = 0
+      const dist = Math.max(0.2, toBowl.length())
+      const nx = toBowl.x / dist,
+        nz = toBowl.z / dist
+      const aimYaw = Math.atan2(nx, nz)
+      const restX = source.x - nx * 0.58
+      const restZ = source.z - nz * 0.58
+      const slide = T.MathUtils.smoothstep(t, 0, 0.48)
+      const knock = T.MathUtils.smoothstep(t, 0.44, 0.66)
+      const dunk = T.MathUtils.smoothstep(t, 0.68, 1.05)
+      const arc = Math.sin(slide * Math.PI)
+      const struggle =
+        t > 0.72 && t < 1.95 ? (1 - (t - 0.72) / 1.23) * Math.sin((t - 0.72) * 18) : 0
+      group.position.set(
+        T.MathUtils.lerp(start.x, restX, slide),
+        0,
+        T.MathUtils.lerp(start.z, restZ, slide),
+      )
+      group.rotation.set(0, aimYaw, 0)
+      // Pelvis lifts slightly onto the knees in front of the porcelain bowl so torso drapes OVER the y=0.60 rim.
+      nodes[0].position.set(0, 0.55 + 0.03 * dunk - 0.06 * arc, 0.055 * dunk)
+      nodes[0].rotation.set(0.26 * dunk - 0.35 * arc, 0, 0.14 * arc)
+      // Torso reels backward while slipping, slams forward onto rim, then rests across top rim with neck over water center.
+      nodes[1].rotation.set(
+        -0.42 * arc + 0.88 * knock + 0.38 * dunk + 0.07 * struggle,
+        0.16 * arc,
+        0.12 * arc + 0.05 * struggle,
+      )
+      // Head pitches straight down into the open blue water basin (y_skull ~= 0.47 inside y=0.54 bowl water).
+      nodes[2].rotation.set(0.35 * knock + 1.05 * dunk - 0.25 * arc, 0, 0.08 * struggle)
+      // Arms flail during slip, then drape limply across either side of the porcelain rim.
+      nodes[3].rotation.set(-1.35 * arc - 0.38 * dunk + 0.16 * struggle, 0, -0.45 * arc - 0.52 * dunk)
+      nodes[5].rotation.set(-1.55 * arc - 0.38 * dunk - 0.16 * struggle, 0, 0.45 * arc + 0.52 * dunk)
+      nodes[4].rotation.set(-0.42 * dunk, 0, 0)
+      nodes[6].rotation.set(-0.42 * dunk, 0, 0)
+      // Legs kick up during slip, then trail on the wet marble floor twitching behind the toilet.
+      nodes[7].rotation.set(-0.92 * arc + 0.44 * dunk + 0.26 * struggle, 0, -0.14 * dunk)
+      nodes[8].rotation.set(-0.58 * arc + 0.44 * dunk - 0.26 * struggle, 0, 0.14 * dunk)
+      if (ticks === 56) fx.waterSplash?.(source.clone(), q, true)
+      if (q.particles && t > 0.72 && t < 2.05 && ticks % (q.simple ? 10 : 4) === 0) {
+        fx.waterSplash?.(source.clone().setY(source.y + 0.06), q, false)
       }
     }
     if (type === 'crush') {

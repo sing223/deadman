@@ -1,6 +1,8 @@
 import { buildNavGraph, dist3, findPath, nearestNode, type NavGraph, type Vec3 } from './nav.ts'
 import type { RegressionBaseline, RunMode } from './primitives.ts'
 import type {
+  ActiveGlobalPhase,
+  ConditionKind,
   GameSimulation,
   GameModel,
   GameActorState,
@@ -13,6 +15,7 @@ import type {
   GameZoneDef,
   DeviceId,
   RunOptions,
+  ScheduleStop,
   DeathType,
   GameVehicleState,
   TrafficLightPhase,
@@ -68,6 +71,12 @@ export function validateLevel(level: GameLevel): GameLevel {
     if (!a.id || actorIds.has(a.id)) err('actors.' + a.id)
     actorIds.add(a.id)
   }
+  const validateSchedule = (schedule: ScheduleStop[], field: string) => {
+    for (const s of schedule) {
+      if (!nodeIds.has(s.node) || !nonNegInt(s.dwell)) err(`${field}.schedule.${s.node}`)
+      if (s.follow && !actorIds.has(s.follow)) err(`${field}.follow.${s.follow}`)
+    }
+  }
   for (const a of level.actors) {
     if (
       !(a.speed > 0) ||
@@ -78,9 +87,18 @@ export function validateLevel(level: GameLevel): GameLevel {
     ) {
       err(`actors.${a.id}.nodes`)
     }
-    for (const s of a.schedule) {
-      if (!nodeIds.has(s.node) || !nonNegInt(s.dwell)) err(`actors.${a.id}.schedule.${s.node}`)
-      if (s.follow && !actorIds.has(s.follow)) err(`actors.${a.id}.follow.${s.follow}`)
+    validateSchedule(a.schedule, `actors.${a.id}`)
+  }
+  const phaseIds = new Set<string>()
+  for (const phase of level.phases ?? []) {
+    if (typeof phase.id !== 'string' || !phase.id.trim() || phaseIds.has(phase.id))
+      err('phases.' + phase.id)
+    phaseIds.add(phase.id)
+    if (!nonNegInt(phase.duration)) err(`phases.${phase.id}.duration`)
+    for (const [actorId, override] of Object.entries(phase.actors)) {
+      const field = `phases.${phase.id}.actors.${actorId}`
+      if (!actorIds.has(actorId)) err(field)
+      if (override.schedule) validateSchedule(override.schedule, field)
     }
   }
   return level
@@ -124,6 +142,18 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
   opening: GamePlan[] = []
   inputs: { tick: number; plans: GamePlan[] }[] = []
   events: GameEvent[] = []
+  activePhase: ActiveGlobalPhase | null = null
+  readonly phaseHistory: string[] = []
+  private phaseSchedules = new Map<
+    string,
+    {
+      schedule: ScheduleStop[]
+      prevIndex: number
+      prevDwell: number
+      causeEventId: number
+      deferred: boolean
+    }
+  >()
   rank: 'S' | 'A' | 'B' | null = null
   cameraRequests: GameCameraRequest[] = []
 
@@ -211,6 +241,17 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
     const z = this.zones.get(zoneId)
     if (!a || !z) return false
     return contains(z, a.pos)
+  }
+
+  getOpportunityClue(targetType: 'actor' | 'device', targetId: string): string {
+    let fallback: string | undefined
+    for (const clue of this.level.clues ?? []) {
+      if (clue.targetType !== targetType || clue.targetId !== targetId) continue
+      if (clue.requiresNotUsed && this.devices.get(clue.requiresNotUsed)?.used) continue
+      if (!clue.phase) fallback ??= clue.text
+      else if (clue.phase === this.activePhase?.id) return clue.text
+    }
+    return fallback ?? ''
   }
 
   deviceUnavailable(id: DeviceId, checkRequires = false): string {
@@ -345,8 +386,11 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
         if (!a || this.dead.has(p.trigger.actor)) throw Error('条件角色不可用')
         if (!this.zones.has(p.trigger.zone)) throw Error('条件区域无效')
       } else if (p.trigger.kind === 'event') {
+        const { source } = p.trigger
         const validSource =
-          this.devices.has(p.trigger.source as DeviceId) || this.actors.has(p.trigger.source)
+          this.devices.has(source) ||
+          this.actors.has(source) ||
+          this.level.phases?.some((phase) => phase.id === source)
         if (!validSource) throw Error('事件来源无效')
       } else if (p.trigger.kind !== 'timed') {
         throw Error('未知触发类型')
@@ -536,13 +580,178 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
     return pts
   }
 
+  private canReroute(a: GameActorState<M>): boolean {
+    return (
+      !this.dead.has(a.def.id) &&
+      !a.death &&
+      a.priority !== 'P0' &&
+      a.priority !== 'P1' &&
+      !a.panic &&
+      !a.slip
+    )
+  }
+
+  applyCondition(
+    actorId: string,
+    kind: ConditionKind,
+    causeEventId: number,
+    opts?: { node?: string; dwell?: number; label?: string },
+  ): number | null {
+    const a = this.actors.get(actorId)
+    if (!a || !this.canReroute(a) || a.priority === 'P2' || a.job) return null
+    const dest = opts?.node ?? (kind === 'sick' ? a.def.sickNode : a.def.soiledNode) ?? a.def.safeNode
+    if (!this.graph.nodes.has(dest) || !this.assignPathTo(a, dest)) return null
+
+    a.investigate = undefined
+    this.releaseSlot(actorId)
+    a.priority = 'P2B'
+    const label = opts?.label ?? (kind === 'sick' ? '腹痛寻找洗手间' : '清理衣物污渍')
+    a.intentLabel = label
+    a.rerouteReason = label
+    const ev = this.log(
+      kind,
+      actorId,
+      `${a.def.name}${kind === 'sick' ? '腹痛难忍，前往孤立处' : '衣物被弄脏，前往清理'}`,
+      [actorId],
+      [causeEventId],
+    )
+    a.condition = {
+      kind,
+      node: dest,
+      dwellLeft: opts?.dwell ?? 300,
+      arrived: false,
+      causeEventId: ev,
+      label,
+    }
+    return ev
+  }
+
+  protected stepCondition(a: GameActorState<M>, arrived: boolean): boolean {
+    const condition = a.condition
+    if (!condition) return false
+    if (arrived) {
+      condition.arrived = true
+      if (--condition.dwellLeft <= 0) {
+        this.log(
+          'condition_done',
+          a.def.id,
+          `${a.def.name}恢复日常`,
+          [a.def.id],
+          [condition.causeEventId],
+        )
+        a.condition = undefined
+        a.priority = 'P4'
+        a.rerouteReason = ''
+        this.resumeRoutine(a)
+      }
+    }
+    return true
+  }
+
+  getActiveSchedule(a: GameActorState<M>): ScheduleStop[] {
+    return this.phaseSchedules.get(a.def.id)?.schedule ?? a.def.schedule
+  }
+
+  private get activePhaseDef() {
+    const phase = this.activePhase
+    return phase && this.level.phases?.find((def) => def.id === phase.id)
+  }
+
+  getEffectiveLosRange(actorId: string, baseRange: number): number {
+    const def = this.activePhaseDef
+    return baseRange * (def?.actors[actorId]?.losScale ?? def?.losScale ?? 1)
+  }
+
+  getEffectiveSpeed(a: GameActorState<M>, baseSpeed: number): number {
+    return baseSpeed * (this.activePhaseDef?.actors[a.def.id]?.speedScale ?? 1)
+  }
+
+  getPhaseCause(actorId: string): number | undefined {
+    return this.phaseSchedules.get(actorId)?.causeEventId
+  }
+
+  triggerPhase(phaseId: string, causeEventId: number): number | null {
+    const def = this.level.phases?.find((phase) => phase.id === phaseId)
+    if (!def) return null
+    this.endActivePhase()
+    const ev = this.log('phase_start', def.id, `进入全局阶段 · ${def.name}`, [], [causeEventId])
+    this.activePhase = {
+      id: def.id,
+      name: def.name,
+      description: def.description,
+      startedAt: this.next,
+      endsAt: def.duration > 0 ? this.next + def.duration : Infinity,
+      causeEventId: ev,
+    }
+    this.phaseHistory.push(def.id)
+
+    for (const [actorId, ov] of Object.entries(def.actors)) {
+      const a = this.actors.get(actorId)
+      if (!a || !this.canReroute(a) || !ov.schedule?.length) continue
+      if ((a.condition || a.priority === 'P2B') && !ov.interruptCondition) continue
+      const deferred = !!a.job && ov.priority !== 'P2'
+      this.phaseSchedules.set(actorId, {
+        schedule: ov.schedule,
+        prevIndex: a.scheduleIndex,
+        prevDwell: a.dwellLeft,
+        causeEventId: ev,
+        deferred,
+      })
+      if (deferred) continue
+      this.releaseSlot(actorId)
+      a.job = undefined
+      a.investigate = undefined
+      if (ov.interruptCondition) a.condition = undefined
+      a.priority = ov.priority ?? 'P4'
+      a.scheduleIndex = 0
+      a.dwellLeft = ov.schedule[0].dwell
+      a.intentLabel = ov.label ?? ov.schedule[0].label
+      a.rerouteReason = def.name
+      this.assignPathTo(a, ov.schedule[0].node)
+    }
+    return ev
+  }
+
+  protected stepPhase() {
+    if (!this.activePhase || this.next < this.activePhase.endsAt) return
+    this.endActivePhase()
+  }
+
+  private endActivePhase() {
+    const phase = this.activePhase
+    if (!phase) return
+    this.log('phase_end', phase.id, `结束全局阶段 · ${phase.name}`, [], [phase.causeEventId])
+    this.activePhase = null
+    for (const [actorId, saved] of this.phaseSchedules) {
+      // Drop the override before resumeRoutine resolves the restored stop.
+      this.phaseSchedules.delete(actorId)
+      const a = this.actors.get(actorId)!
+      a.scheduleIndex = saved.prevIndex
+      a.dwellLeft = saved.prevDwell
+      if (!this.canReroute(a) || a.job || a.condition) continue
+      this.releaseSlot(actorId)
+      a.investigate = undefined
+      a.priority = 'P4'
+      a.rerouteReason = ''
+      this.resumeRoutine(a)
+    }
+  }
+
   protected resumeRoutine(a: GameActorState<M>) {
-    const stop = a.def.schedule[a.scheduleIndex]
+    const schedule = this.getActiveSchedule(a)
+    const override = this.phaseSchedules.get(a.def.id)
+    if (override?.deferred) {
+      // The job kept the original routine's cursor, which may not exist in this schedule.
+      override.deferred = false
+      a.scheduleIndex = 0
+      a.dwellLeft = schedule[0].dwell
+    }
+    const stop = schedule[a.scheduleIndex]
     a.intentLabel = stop.label
     if (stop.follow && this.dead.has(stop.follow)) {
       a.scheduleIndex = 0
-      a.dwellLeft = a.def.schedule[0].dwell
-      a.intentLabel = a.def.schedule[0].label
+      a.dwellLeft = schedule[0].dwell
+      a.intentLabel = schedule[0].label
       this.assignPathTo(a, a.def.fallbackNode)
       return
     }
@@ -554,10 +763,11 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
   }
 
   protected advanceSchedule(a: GameActorState<M>) {
-    const len = a.def.schedule.length
+    const schedule = this.getActiveSchedule(a)
+    const len = schedule.length
     for (let tries = 0; tries < len; tries++) {
       a.scheduleIndex = (a.scheduleIndex + 1) % len
-      const stop = a.def.schedule[a.scheduleIndex]
+      const stop = schedule[a.scheduleIndex]
       a.dwellLeft = stop.dwell
       a.intentLabel = stop.label
       if (stop.follow) {
@@ -615,9 +825,18 @@ export abstract class SimulationCore<M extends GameModel> implements GameSimulat
     if (a.panic) a.activity = 'panic'
     else if (a.moving) a.activity = 'walk'
     else if (a.job?.arrived) a.activity = a.def.job === 'cleaner' ? 'mop' : 'interact'
+    else if (a.condition?.arrived) a.activity = a.condition.kind
     else if (a.investigate) a.activity = 'interact'
     else if (a.pathCursor < a.path.length) a.activity = 'idle'
-    else a.activity = a.def.schedule[a.scheduleIndex].activity ?? 'idle'
+    else {
+      const stop = this.getActiveSchedule(a)[a.scheduleIndex]
+      a.activity = stop?.activity ?? 'idle'
+      if (stop?.facePos) {
+        const dx = stop.facePos[0] - a.pos[0]
+        const dz = stop.facePos[2] - a.pos[2]
+        if (Math.hypot(dx, dz) > 1e-4) a.yaw = Math.atan2(dx, dz)
+      }
+    }
   }
 
   /** Export current simulation run as a reproducible regression baseline (ADR-003). */
@@ -654,6 +873,8 @@ export function deathLabel(type: DeathType): string {
       return '爆炸'
     case 'fall_smash':
       return '高处坠落'
+    case 'drown':
+      return '滑倒溺亡'
   }
 }
 

@@ -6,7 +6,7 @@ import { createPrimitiveVisuals, type DynamicPickable } from './primitiveVisuals
 import { decode } from './voxel.ts'
 import { figure, prototype, attachAccessories } from './rig.ts'
 import { preset } from './effects.ts'
-import { fmtSec, type BlockClock } from './simCore.ts'
+import { fmtSec, HZ, type BlockClock } from './simCore.ts'
 import type { ManorSimulation, ManorLevel } from './manorSim.ts'
 import type {
   GameModel,
@@ -60,21 +60,27 @@ function deviceState(
 function collisionBoxes(level: ManorLevel) {
   const boxes: FloorColliderBox[] = [{ x: 0, y: -0.2, z: 0, hx: 34, hy: 0.2, hz: 34 }]
   for (const b of level.blockers) {
-    const slab = b.id.startsWith('SLAB_')
-    const ctrl = b.id.startsWith('CTRL_')
-    if (!slab && !ctrl && !['WEST', 'EAST', 'NORTH', 'ENTRY_W', 'ENTRY_E'].includes(b.id)) continue
+    if (
+      !/^(SLAB_|CTRL_|WEST_|REST_)/.test(b.id) &&
+      !['EAST', 'NORTH', 'ENTRY_W', 'ENTRY_E'].includes(b.id)
+    )
+      continue
+    const bottom = b.minY ?? 0
+    const top = b.maxY ?? 8
     boxes.push({
       x: (b.minX + b.maxX) / 2,
-      y: slab ? 4.05 : ctrl ? 1.3 : 4,
+      y: (bottom + top) / 2,
       z: (b.minZ + b.maxZ) / 2,
       hx: (b.maxX - b.minX) / 2,
-      hy: slab ? 0.15 : ctrl ? 1.3 : 4,
+      hy: (top - bottom) / 2,
       hz: (b.maxZ - b.minZ) / 2,
     })
   }
   return boxes
 }
-function indoors([x, , z]: Vec3) {
+function indoors([x, y, z]: Vec3) {
+  if (y >= 4.2 && Math.abs(x) <= 8 && z >= 1.5) return false
+  if (x >= -22 && x <= -15.5 && z >= -12.6 && z <= -7.4) return true
   return Math.abs(x) <= 16 && z >= -26 && z < 2
 }
 export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) => void) {
@@ -150,7 +156,8 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     shotTime = 0,
     locked = false,
     followId: string | null = null,
-    smokeTick = -1
+    smokeTick = -1,
+    fireworkTick = -1
   function resetCamera() {
     yaw = 0.32
     pitch = 0.61
@@ -175,7 +182,8 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     deaths.clear()
     fx.clear()
     shotTime = lastTime = 0
-    smokeTick = -1
+    smokeTick = fireworkTick = -1
+    hoveredTag = ''
     inside = locked = false
     drag = undefined
     keys.clear()
@@ -224,21 +232,27 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     }
     return id
   }
+  function pickActor(livingOnly: boolean) {
+    let nearest = Infinity,
+      id = ''
+    for (const p of people) {
+      if (!p.group.visible || (livingOnly && deaths.has(p.id))) continue
+      p.group.updateMatrixWorld()
+      const hit = ray.intersectObject(p.group, true)[0]
+      if (hit && hit.distance < nearest) {
+        nearest = hit.distance
+        id = p.id
+      }
+    }
+    return id
+  }
   function pick(ev: PointerEvent) {
     pointerRay(ev.clientX, ev.clientY)
-    const dev = pickDevice()
-    if (dev) return dev
-    const hit = ray.intersectObjects(
-      people.filter((p) => p.group.visible).map((p) => p.group),
-      true,
-    )[0]
-    let cur: T.Object3D | null = hit?.object
-    while (cur) {
-      const person = people.find((p) => p.group === cur)
-      if (person) return person.id
-      cur = cur.parent
-    }
-    return ''
+    return pickDevice() || pickActor(false)
+  }
+  let hoveredTag = ''
+  function setHoveredTag(id: string) {
+    hoveredTag = id
   }
   let px = 0,
     py = 0
@@ -247,8 +261,16 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
   }
   window.addEventListener('blur', () => {
     inside = false
+    hoveredTag = ''
     drag = undefined
   })
+
+  function positionHint(el: HTMLElement, x: number, y: number) {
+    const w = el.offsetWidth,
+      h = el.offsetHeight
+    el.style.left = clamp(x + w + 26 > innerWidth ? x - w - 18 : x + 18, 8, innerWidth - w - 8) + 'px'
+    el.style.top = clamp(y - h - 16, 8, innerHeight - h - 8) + 'px'
+  }
 
   function updateHalos(
     s: ManorSimulation,
@@ -256,24 +278,58 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     now: number,
     draft: readonly GamePlan[] | null,
     tip: HTMLElement,
+    clueBubble?: HTMLElement,
   ) {
     for (const p of pickables) {
       p.halo.visible =
-        !locked && (p.floor === 0 || effectiveView === '2f' || (p.floor === 1 && effectiveView === '1f'))
+        !locked &&
+        (p.id === 'TERRACE_RAIL'
+          ? effectiveView !== '1f'
+          : p.floor === 0 || effectiveView === '2f' || (p.floor === 1 && effectiveView === '1f'))
       p.halo.updateMatrixWorld()
     }
     for (const p of dynamicPickables) {
       const f = s.devices.get(p.id)?.def.floor ?? 0
-      p.halo.visible = !locked && (f === 0 || effectiveView === '2f' || (f === 1 && effectiveView === '1f'))
+      p.halo.visible =
+        !locked && (f === 0 || effectiveView === '2f' || (f === 1 && effectiveView === '1f'))
       p.halo.updateMatrixWorld()
     }
-    let hovered = ''
-    if (inside && !drag && !locked && !s.rank) {
+    const canHover = !drag && !locked && !s.rank
+    let hovered = '',
+      hoveredActor = ''
+    if (canHover && inside) {
       pointerRay(px, py)
       hovered = pickDevice()
+      if (!hovered && vision) hoveredActor = pickActor(true)
+    } else if (canHover && vision && hoveredTag) {
+      const p = people.find((p) => p.id === hoveredTag)
+      if (p?.group.visible && !deaths.has(p.id)) hoveredActor = p.id
     }
-    if (!drag) canvas.style.cursor = hovered ? 'pointer' : 'grab'
+    if (!drag) canvas.style.cursor = hovered || hoveredActor ? 'pointer' : 'grab'
+    if (clueBubble) {
+      const clue = hoveredActor && s.getOpportunityClue('actor', hoveredActor)
+      clueBubble.hidden = !clue
+      if (clue) {
+        const a = s.actors.get(hoveredActor)!
+        if (clueBubble.dataset.target !== hoveredActor || clueBubble.children[1].textContent !== clue) {
+          clueBubble.dataset.target = hoveredActor
+          clueBubble.children[0].textContent = a.def.name
+          clueBubble.children[1].textContent = clue
+        }
+        const [x, y, z] = a.pos
+        if (inside) positionHint(clueBubble, px, py)
+        else positionHint(clueBubble, ...project(x, y + 2.06, z))
+      } else if (clueBubble.dataset.target) delete clueBubble.dataset.target
+    }
     tip.hidden = !hovered
+    const deviceClue = vision && hovered ? s.getOpportunityClue('device', hovered) : ''
+    const line = tip.children[3]
+    const clueText = deviceClue ? '💡 线索：' + deviceClue : ''
+    if (line && line.textContent !== clueText) {
+      line.textContent = clueText
+      if (deviceClue) tip.dataset.clue = '1'
+      else delete tip.dataset.clue
+    }
     const showTip = (id: string, state: keyof typeof palette) => {
       const d = s.devices.get(id)?.def
       if (!d) return
@@ -285,8 +341,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
         tip.children[2].textContent = d.description
         tip.style.borderColor = '#' + palette[state].toString(16)
       }
-      tip.style.left = clamp(px + 18, 8, innerWidth - tip.offsetWidth - 8) + 'px'
-      tip.style.top = Math.max(8, py - tip.offsetHeight - 16) + 'px'
+      positionHint(tip, px, py)
     }
     for (const p of pickables) {
       const id = p.id,
@@ -341,6 +396,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
   canvas.onpointermove = (e) => {
     if (!drag) {
       inside = e.pointerType !== 'touch'
+      hoveredTag = ''
       px = e.clientX
       py = e.clientY
       if (hoverInterceptor) hoverInterceptor(e, raycastGround(e.clientX, e.clientY))
@@ -442,9 +498,21 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
         victim.nodes[0].getWorldPosition(tracked)
         tracked.y += 0.34
         const down = smooth(elapsed, 0.89, 2.14)
-        azimuth = -0.53
-        tilt = 0.61 + 0.38 * down
-        span = 6.3 - 2 * down
+        if (shot.pos[2] > 0) {
+          // Follow the descent while keeping the guest below in the same shot.
+          const below = s.actors.get(shot.victims[1])
+          if (below) {
+            tracked.y = lerp(tracked.y, below.pos[1] + 0.85, 0.43)
+            tracked.z = lerp(tracked.z, below.pos[2], 0.43)
+          }
+          azimuth = 0.52
+          tilt = 0.46 + 0.34 * down
+          span = 8.6 - 2.4 * down
+        } else {
+          azimuth = -0.53
+          tilt = 0.61 + 0.38 * down
+          span = 6.3 - 2 * down
+        }
       } else if (kind === 'decapitate') {
         azimuth = 1.92
         tilt = 0.46
@@ -455,6 +523,17 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
         tilt = 0.69
         tracked.x -= smooth(elapsed, 0.46, 1.6) * 1.12
         span = 5.2
+      } else if (kind === 'drown') {
+        const bowl = s.actors.get(shot.victims[0])?.death?.sourcePos
+        const follow = smooth(elapsed, 0.35, 1.35)
+        if (bowl) {
+          tracked.x = lerp(shot.pos[0], bowl[0] + 0.25, follow)
+          tracked.y = lerp(0.85, bowl[1] + 0.14, follow)
+          tracked.z = lerp(shot.pos[2], bowl[2], follow)
+        }
+        azimuth = 0.44
+        tilt = 0.62
+        span = 4.35 - 0.65 * follow
       } else if (electric) {
         if (!indoors(shot.pos)) azimuth = 0.05
         span = 3.77
@@ -506,11 +585,37 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     walls.west.visible = !interior || Math.sin(angle) >= -0.25
     props.floor1Group.visible = interior
     props.floor2Group.visible = effectiveView === '2f'
+    props.terraceGroup.visible = effectiveView !== '1f'
     for (const p of people) {
       const a = s.actors.get(p.id)!
       p.group.visible = interior ? effectiveView === '2f' || a.pos[1] < 3 || !!a.death : !indoors(a.pos)
     }
   }
+
+  function advanceFireworks(through: number) {
+    // A skipped frame only needs the last 1.5 s of sparks, plus the ascent of that shell.
+    fireworkTick = Math.max(fireworkTick, through - 2 * HZ)
+    while (fireworkTick < through) {
+      fx.step(0, 1 / HZ)
+      const t = ++fireworkTick
+      const shell = Math.floor(t / 36)
+      const age = t % 36
+      const x = 21 + ((5 * shell + 2) % 8)
+      const y = 10.5 + ((7 * shell + 3) % 11) / 2
+      const z = 10 + ((3 * shell + 4) % 7)
+      if (age === 32) fx.fireworkBurst(x, y, z, quality)
+      else if (age < 32) {
+        const f = age / 32
+        fx.fireworkTrail(
+          lerp(shell % 2 ? 26.4 : 24.8, x, f),
+          lerp(1.5, y, f * (1.3 - 0.3 * f)),
+          lerp(13.8, z, f),
+          quality,
+        )
+      }
+    }
+  }
+
   function render(
     s: ManorSimulation,
     clock: BlockClock,
@@ -520,6 +625,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     tagRoot: HTMLElement,
     draft: readonly GamePlan[],
     tip: HTMLElement,
+    clueBubble?: HTMLElement,
   ) {
     const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.25) : 1 / 60
     lastTime = now
@@ -528,17 +634,33 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     if (locked) {
       drag = undefined
       inside = false
+      hoveredTag = ''
     }
     const elapsed = shot ? 2.8 - clock.shot : 0,
       kind = shot?.deathType
-    const impact = Math.max(0, elapsed - (kind === 'fall_smash' ? 0.44 : 0.54))
+    const impact = Math.max(0, elapsed - (kind === 'fall_smash' ? 0.44 : kind === 'drown' ? 0.22 : 0.54))
     const age =
       impact *
-        (kind === 'fall_smash' ? 0.68 : kind === 'electrocute' ? 1.06 : kind === 'crush' ? 0.8 : 0.34) +
+        (kind === 'fall_smash'
+          ? 0.68
+          : kind === 'electrocute'
+            ? 1.06
+            : kind === 'drown'
+              ? 0.96
+              : kind === 'crush'
+                ? 0.8
+                : 0.34) +
       Math.max(0, impact - 1.12) * 0.65
     const delta = clock.paused ? 0 : shot ? Math.max(0, age - shotTime) : dt * clock.speed
     shotTime = age
     const tick = Math.max(0, s.last)
+    const phase = s.activePhase
+    const fireworks = phase?.id === 'FIREWORKS' && quality.particles && !clock.paused && (!s.rank || !!shot)
+    if (fireworks) {
+      // A winning shot freezes the simulation tick. Continue the show on its presentation clock.
+      const extra = s.rank && shot ? Math.floor(elapsed * HZ) : 0
+      advanceFireworks(tick - phase.startedAt + extra)
+    }
     for (const p of people) {
       if (deaths.has(p.id)) continue
       const st = s.actors.get(p.id)!
@@ -549,11 +671,31 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
       }
       if (st.death) {
         const { type, impulse, sourcePos } = st.death
+        let launch = impulse
+        if (type === 'decapitate') launch = [1.5, 2.3, 1.9]
+        if (type === 'fall_smash' && st.pos[2] > 0 && impulse) {
+          // The loosened stone rail tips outward under the leaning guest before giving way,
+          // dropping him straight onto the mayor watching fireworks on the carpet below.
+          const push = shot?.tick === st.death.tick ? smooth(elapsed, 0.06, 0.28) : 1
+          p.group.position.z = lerp(st.pos[2], 6.68, push)
+          p.nodes[0].rotation.x += 0.45 * push
+          if (push < 1) continue
+          launch = [impulse[0], 0.55, 0.36]
+        }
+        // The collision slabs extend 10 cm above the visible floor. Bind feet on their
+        // surface so Rapier does not add a penetration impulse to the scripted launch.
+        if (type === 'fall_smash') {
+          const [x, , z] = st.pos
+          const slab = s.level.blockers.find(
+            (b) => b.id.startsWith('SLAB_') && x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ,
+          )
+          if (slab?.maxY !== undefined) p.group.position.y = slab.maxY
+        }
         deaths.set(
           p.id,
           animateDeath(scene, p, type, fx, quality, {
             vel: st.vel,
-            impulse: type === 'decapitate' ? [1.5, 2.3, 1.9] : impulse,
+            impulse: launch,
             sourcePos,
             colliders,
             floorY: 0,
@@ -563,13 +705,18 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
     }
     for (let remaining = delta; remaining > 0; remaining -= 1 / 60) {
       const step = Math.min(remaining, 1 / 60)
-      for (const death of deaths.values()) death.advance(step)
-      fx.step(step)
+      for (const [id, death] of deaths) {
+        // The two events share a game tick. Let the guest below react at impact.
+        if (shot?.deathType === 'fall_smash' && shot.pos[2] > 0 && shot.victims[1] === id && age - remaining < 0.94)
+          continue
+        death.advance(step)
+      }
+      fx.step(step, fireworks ? 0 : step)
     }
     direct(s, clock, dt, elapsed)
-    props.sync(s, now / 1000, shot, elapsed, quality.simple)
+    props.sync(s, now / 1000, shot, elapsed, quality.simple, vision)
     if (dynamicPickables.length || s.surfaces.length || s.noiseWaves.length) primitives.sync(s, now)
-    fx.draw(quality, props.floor2Group.visible)
+    fx.draw(quality, props.terraceGroup.visible)
     moon.castShadow = renderer.shadowMap.enabled = quality.shadows
     for (let i = 1; i < lamps.length; i++) lamps[i].visible = !quality.simple
     lamps[0].position.copy(props.chandelier.position)
@@ -578,7 +725,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
       lamps[2].intensity =
         32 + (quality.simple ? 40 : 240) * smooth(elapsed, 0.48, 0.61) * (1 - smooth(elapsed, 0.61, 1.3))
     } else lamps[2].intensity = 32
-    updateHalos(s, vision, now, clock.paused ? draft : null, tip)
+    updateHalos(s, vision, now, clock.paused ? draft : null, tip, clueBubble)
     props.halos.draw()
     if (!locked) renderOverlay(s, vision, svg, tagRoot)
     staticCalls = 0
@@ -671,13 +818,18 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
       zoom,
       focus: focus.toArray(),
       roofVisible: props.roofGroup.visible,
+      terraceVisible: props.terraceGroup.visible,
       floor2Visible: props.floor2Group.visible,
+      conduitsVisible: props.conduitsVisible(),
       walls: Object.fromEntries(Object.entries(props.exteriorWalls).map(([k, g]) => [k, g.visible])),
       staticCalls,
       calls: renderer.info.render.calls,
       ...renderer.info.memory,
       halos: pickables.length + dynamicPickables.length,
       primitiveCount: dynamicPickables.length,
+      actorPoints: Object.fromEntries(
+        people.map(({ id, group: { position: p } }) => [id, project(p.x, p.y + 1, p.z)]),
+      ),
       haloPoints: Object.fromEntries(
         pickables.map((p) => [p.id, project(...p.halo.position.toArray())]),
       ),
@@ -693,6 +845,7 @@ export function createManorWorld(sim: ManorSimulation, onSelect: (id: string) =>
   return {
     resetCamera,
     setFollow,
+    setHoveredTag,
     getFollow,
     render,
     keys,

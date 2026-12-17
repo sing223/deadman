@@ -1,5 +1,5 @@
 import data from './manor.json' with { type: 'json' }
-import { dist2, dist3, findPath, hasLineOfSight, type Vec3 } from './nav.ts'
+import { dist2, dist3, findPath, hasLineOfSight, nearestNode, type Vec3 } from './nav.ts'
 import { resolvePropSlots, type PrimitivePropDef, type SurfaceTag } from './primitives.ts'
 import { deathLabel, HZ, rankTitle, SimulationCore, validateLevel } from './simCore.ts'
 import type {
@@ -68,6 +68,10 @@ export function validateManorLevel(level: ManorLevel): ManorLevel {
   }
   for (const a of level.actors) {
     if (!Number.isFinite(a.speed) || !a.model) fail('actors.' + a.id)
+    for (const dest of [a.sickNode, a.soiledNode]) {
+      if (dest !== undefined && !level.nodes.some((n) => n.id === dest))
+        fail('actors.' + a.id + '.' + dest)
+    }
   }
   if (
     !level.edges.some(
@@ -104,6 +108,11 @@ const sandbox = new Set([
   'cart_tip',
   'crash_block',
   'sprinkler',
+  'sick',
+  'soiled',
+  'phase_start',
+  'champagne_serve',
+  'stage_glitch',
 ])
 
 export type ManorRolling = {
@@ -182,6 +191,14 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     },
   ]
   railingBroken = false
+  terraceRailBroken = false
+  alarmCount = 0
+  champagneTainted?: { eventId: number; pickedUp: boolean; served: boolean }
+  private stageGlitch?: { eventId: number; seen: Set<string> }
+  private retakes = new Map<
+    string,
+    { cause: number; remaining: number; label: string; path: string[] }
+  >()
   private incidents: Stimulus[] = []
   private tasks = new Map<string, Task>()
   private hits = new Map<string, Hit>()
@@ -189,6 +206,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
   private panicOrigins = new Map<string, Stimulus>()
   private sprinkler?: { tick: number; cause: number }
   private crash?: number
+  private skidding?: { cause: number; phase: number; occupants: Actor[] }
 
   constructor(level: ManorLevel = createManorLevel(), options: RunOptions = {}) {
     super(validateManorLevel(level), options)
@@ -253,8 +271,9 @@ export class ManorSimulation extends SimulationCore<GameModel> {
   }
 
   get lost() {
-    // T1 can always return to the reusable motorcade. T2 never crosses the road.
+    // The second alarm can bring both targets back to the reusable motorcade.
     if (this.rank || this.dead.has('T2')) return false
+    if (this.level.phases?.some((p) => p.id === 'VIP_EVAC')) return false
     const available = (id: string) => !this.devices.get(id)!.used
     if (this.wetZones.size || this.sprinkler || this.actors.get('T2')?.slip) return false
     return ![
@@ -281,9 +300,26 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     return this.actorList.filter((a) => this.insideZone(a.def.id, zone))
   }
   private routeParents(a: Actor) {
-    return [a.panic?.causeEventId, this.reroutes.get(a.def.id)].filter(
-      (id): id is number => id !== undefined,
-    )
+    const id = a.def.id
+    return [
+      a.panic?.causeEventId,
+      this.reroutes.get(id),
+      a.condition?.causeEventId,
+      this.getPhaseCause(id),
+      this.retakes.get(id)?.cause,
+    ].filter((cause): cause is number => cause !== undefined)
+  }
+
+  override triggerPhase(phaseId: string, causeEventId: number) {
+    // A phase saves the routine's remaining dwell. Exclude any cancelled retake time.
+    const phase = this.level.phases?.find((p) => p.id === phaseId)
+    for (const [id, retake] of this.retakes) {
+      if (!phase?.actors[id]?.schedule) continue
+      const a = this.actors.get(id)!
+      a.dwellLeft -= retake.remaining
+      this.retakes.delete(id)
+    }
+    return super.triggerPhase(phaseId, causeEventId)
   }
 
   override assignPathTo(a: Actor, goal: string, start?: string) {
@@ -318,6 +354,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       if (blocked >= 0) this.assignPathTo(a, path.at(-1)!, blocked === 0 ? path[0] : undefined)
     }
     this.request('D1', 'CRASH', this.crash, '处理车祸', 240)
+    return this.crash
   }
 
   private request(
@@ -335,8 +372,11 @@ export class ManorSimulation extends SimulationCore<GameModel> {
   private dispatch() {
     for (const [slot, task] of this.tasks) {
       const a = this.actors.get(task.worker)
-      if (!a || a.death || a.panic || a.slip || a.job || this.slots.has(slot)) continue
+      if (!a || a.death || a.panic || a.slip || a.job || a.priority === 'P2' || this.slots.has(slot))
+        continue
       if (!this.assignPathTo(a, task.node) || !this.acquireSlot(a.def.id, slot)) continue
+      a.condition = undefined
+      a.investigate = undefined
       a.priority = 'P2'
       a.intentLabel = task.label
       a.rerouteReason = '职业响应 · ' + task.label
@@ -369,6 +409,10 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       } else if (a.def.job === 'cleaner') {
         this.wetZones.delete(task.subject)
         this.log('dry', a.def.id, '清理积水', [], [done], { zone: task.subject })
+      } else if (a.def.id === 'W1' && this.champagneTainted && !this.champagneTainted.pickedUp) {
+        this.champagneTainted.pickedUp = true
+        const pickup = this.log('champagne_serve', 'W1', 'W1 端起加料香槟送往市长', ['W1'], [done])
+        this.request('W1', 'STAGE', pickup, '为市长送上香槟', 0)
       }
       this.tasks.delete(job.slot)
     }
@@ -377,16 +421,45 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     this.resume(a)
   }
 
+  private deliverChampagne(waiter: Actor) {
+    const mayor = this.actors.get('T1')!
+    const job = waiter.job!
+    if (mayor.death) {
+      this.tasks.delete(job.slot)
+      this.releaseSlot('W1')
+      waiter.job = undefined
+      this.resume(waiter)
+      return
+    }
+    if (!mayor.panic && !mayor.slip && dist3(waiter.pos, mayor.pos) <= 2.4) {
+      const pickup = this.tasks.get(job.slot)!.cause
+      const serve = this.log('champagne_serve', 'W1', '市长饮下加料香槟', ['T1'], [pickup])
+      this.champagneTainted!.served = true
+      this.finishJob(waiter)
+      this.applyCondition('T1', 'sick', serve, {
+        node: 'N_RESTROOM',
+        dwell: 480,
+        label: '腹痛前往 VIP 洗手间',
+      })
+      return
+    }
+    // Meet the mayor at the stage while he's outside or upstairs.
+    const [x, y, z] = mayor.pos
+    const node = y === 0 && z < 2 && Math.abs(x) <= 16 ? nearestNode(this.graph, mayor.pos) : 'N_STAGE'
+    if (node !== job.node && this.assignPathTo(waiter, node)) job.node = node
+  }
+
   private resume(a: Actor) {
     a.priority = 'P4'
     a.rerouteReason = ''
     this.resumeRoutine(a)
   }
 
-  private wet(zone: string, station: string, cause: number) {
-    const event = this.log('wet', this.events[cause - 1].source, '形成导电积水', [], [cause], { zone })
+  private wet(zone: string, station: string | null, cause: number) {
+    const label = zone === 'Z_RESTROOM' ? '洗手池溢水湿滑' : '形成导电积水'
+    const event = this.log('wet', this.events[cause - 1].source, label, [], [cause], { zone })
     this.wetZones.set(zone, event)
-    this.request('C1', station, event, '清理' + this.zones.get(zone)!.name, 150, zone)
+    if (station) this.request('C1', station, event, '清理' + this.zones.get(zone)!.name, 150, zone)
   }
 
   private tip(d: Device, cause: number, actor?: Actor) {
@@ -395,8 +468,18 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     const event = this.log('cart_tip', id, d.def.name + '倾倒', actor ? [actor.def.id] : [], [cause], {
       zone,
     })
-    if (id === 'CART_W') this.wet(zone, id, event)
-    else {
+    if (id === 'CART_W') {
+      this.wet(zone, id, event)
+      if (this.active('MAIN_BREAKER')) return
+      for (const a of this.actorList) {
+        if (a.priority !== 'P4' || dist3(a.pos, d.def.pos) > 2.2) continue
+        this.applyCondition(a.def.id, 'soiled', event, {
+          node: a.def.soiledNode ?? 'N_RESTROOM',
+          dwell: 360,
+          label: '礼服被香槟泼脏，前往洗手间清理',
+        })
+      }
+    } else {
       const fire = this.log('fire', id, '烛火引燃酒精', [], [event], { zone })
       this.sprinkler = { tick: this.next + 36, cause: fire }
       this.request('G1', 'CART_E', fire, '检查酒廊火警', 120)
@@ -426,6 +509,37 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     d.lastActivatedEventId = ev
     if (duration) d.activeUntil = this.next + duration
     switch (id) {
+      case 'TERRACE_RAIL': {
+        this.terraceRailBroken = true
+        const launch = this.strike(zone, 'fall_smash', id, [ev], this.occupants(zone), {
+          impulse: [0, 1.3, 4.4],
+        })
+        if (launch) this.strike('Z_TERRACE_DROP', 'crush', id, [ev, launch])
+        break
+      }
+      case 'FIREWORKS_CONSOLE':
+        this.triggerPhase('FIREWORKS', ev)
+        break
+      case 'EMETIC_VALVE':
+        this.champagneTainted = { eventId: ev, pickedUp: false, served: false }
+        this.request('W1', 'PREP_CHAMPAGNE', ev, '端取备餐台香槟', 30)
+        break
+      case 'RESTROOM_TRAP':
+        this.wet(zone, null, ev)
+        break
+      case 'STAGE_CONSOLE': {
+        const eventId = this.log(
+          'stage_glitch',
+          id,
+          '舞台灯光音响故障，T 台嘉宾驻留重拍 6 秒',
+          [],
+          [ev],
+          { zone },
+        )
+        this.stageGlitch = { eventId, seen: new Set() }
+        for (const a of this.occupants(zone)) this.startRetake(a)
+        break
+      }
       case 'CART_2F_CLEAN':
         this.railingBroken = true
         this.strike(zone, 'fall_smash', id, [ev], this.occupants(zone), { impulse: [-4.4, 1.4, 0] })
@@ -449,11 +563,23 @@ export class ManorSimulation extends SimulationCore<GameModel> {
         this.tip(d, ev)
         break
       case 'GARDEN_ALARM':
+        if (++this.alarmCount >= 2) {
+          // The escort supersedes any unfinished first-alarm dispatches.
+          for (const [slot, task] of this.tasks) if (task.subject === id) this.tasks.delete(slot)
+          this.triggerPhase('VIP_EVAC', ev)
+          break
+        }
         for (const a of this.actorList)
           if (a.def.job === 'security') this.request(a.def.id, id, ev, '排查花园警报', duration!)
         break
       case 'GATE_OIL':
-        this.blockGate(ev)
+        if (this.activePhase?.id === 'VIP_EVAC')
+          this.skidding = {
+            cause: ev,
+            phase: this.activePhase.causeEventId,
+            occupants: this.occupants(zone),
+          }
+        else this.blockGate(ev)
         break
       case 'GATE_OVERRIDE':
         this.truckSweepStart = this.next
@@ -584,6 +710,25 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     }
   }
 
+  private startRetake(a: Actor) {
+    const id = a.def.id
+    const glitch = this.stageGlitch
+    if (!a.def.target || a.panic || a.slip || !glitch || !this.active('STAGE_CONSOLE')) return
+    if (glitch.seen.has(id)) return
+    glitch.seen.add(id)
+    const previous = this.retakes.get(id)
+    const extra = this.devices.get('STAGE_CONSOLE')!.def.duration!
+    const remaining = extra + (previous?.remaining ?? 0)
+    this.retakes.set(id, {
+      cause: glitch.eventId,
+      remaining,
+      label: previous?.label ?? a.intentLabel,
+      path: a.path,
+    })
+    a.dwellLeft += extra
+    a.intentLabel = '灯光故障重拍'
+  }
+
   private stepActor(a: Actor) {
     if (a.slip) {
       const s = a.slip
@@ -603,7 +748,25 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       }
       return
     }
-    const arrived = this.advanceAlongPath(a, a.panic ? 4.2 : a.def.speed)
+    // Spend the extra dwell here even if the stage is only a waypoint on a longer path.
+    const retake = this.retakes.get(a.def.id)
+    if (retake?.remaining) {
+      if (a.path === retake.path) {
+        a.moving = false
+        a.dwellLeft--
+        if (--retake.remaining === 0) a.intentLabel = retake.label
+        return
+      }
+      // Panic and conditions interrupt the hold but preserve the original routine.
+      if (a.panic || a.condition) a.dwellLeft -= retake.remaining
+      this.retakes.delete(a.def.id)
+    }
+    const arrived = this.advanceAlongPath(a, this.getEffectiveSpeed(a, a.panic ? 4.2 : a.def.speed))
+    if (a.def.id === 'W1' && a.job && this.champagneTainted?.pickedUp) {
+      this.deliverChampagne(a)
+      return
+    }
+    if (this.stepCondition(a, arrived)) return
     if (!arrived) return
     a.moving = false
     if (a.panic) {
@@ -627,6 +790,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
   private entries(a: Actor) {
     const prev = this.prevInside.get(a.def.id)!
     const curr = this.computeZonesForPos(a.pos)
+    if (prev.has('Z_STAGE') && !curr.has('Z_STAGE')) this.retakes.delete(a.def.id)
     for (const zone of curr) {
       if (prev.has(zone)) continue
       const enter = this.log(
@@ -637,6 +801,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
         this.routeParents(a),
         { zone },
       )
+      if (zone === 'Z_STAGE') this.startRetake(a)
       if (zone === 'Z_WINE_SLIP' && this.active('WINE_SPILL') && !a.slip) {
         this.releaseSlot(a.def.id)
         a.job = undefined
@@ -684,6 +849,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       hit.parents = [...new Set([...hit.parents, accident, ...this.routeParents(a)])]
       this.hits.set(a.def.id, hit)
     }
+    return accident
   }
 
   private environment() {
@@ -695,6 +861,22 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       this.sprinkler = undefined
     }
     for (const [zone, wet] of this.wetZones) {
+      if (zone === 'Z_RESTROOM') {
+        if (this.active('RESTROOM_TRAP')) {
+          this.strike(
+            zone,
+            'drown',
+            'RESTROOM_TRAP',
+            [wet, this.activation('RESTROOM_TRAP')!],
+            this.occupants(zone),
+            { sourcePos: [-20.64, 0.56, -8.8] },
+          )
+        } else {
+          this.wetZones.delete(zone)
+          this.log('dry', 'RESTROOM_TRAP', '洗手间积水排尽', [], [wet], { zone })
+        }
+        continue
+      }
       const source = zone === 'Z_FOUNTAIN' ? 'GARDEN_POWER' : 'MAIN_BREAKER'
       if (this.active(source)) this.strike(zone, 'electrocute', source, [wet, this.activation(source)!])
     }
@@ -729,6 +911,13 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     }
     const [car, escort] = this.vehicles
     const oil = this.devices.get('GATE_OIL')!
+    // During evacuation, resolve the impact after movement so same-tick entrants are hit.
+    if (this.skidding) {
+      const crash = this.blockGate(this.skidding.cause)
+      const victims = new Set([...this.skidding.occupants, ...this.occupants(oil.def.zone)])
+      this.strike(oil.def.zone, 'crush', 'GATE_OIL', [crash, this.skidding.phase], [...victims])
+      this.skidding = undefined
+    }
     escort.prevX = escort.x
     escort.stopped = oil.preparingUntil === undefined
     escort.speed = escort.stopped ? 0 : escort.maxSpeed
@@ -753,16 +942,16 @@ export class ManorSimulation extends SimulationCore<GameModel> {
 
   private commit() {
     const targets: Actor[] = []
-    for (const a of this.actorList) {
-      const id = a.def.id
-      const hit = this.hits.get(id)
-      if (!hit) continue
+    // Resolve effects in strike order so a terrace launch leads its secondary impact.
+    for (const [id, hit] of this.hits) {
+      const a = this.actors.get(id)!
       this.dead.add(id)
       this.releaseSlot(id)
       if (a.panic && a.def.target) this.chainTick = this.next
       a.panic = undefined
       a.slip = undefined
       a.job = undefined
+      a.condition = undefined
       a.priority = 'P0'
       a.intentLabel = '已死亡'
       a.moving = false
@@ -771,7 +960,9 @@ export class ManorSimulation extends SimulationCore<GameModel> {
         accident: hit.accident,
         deathType: hit.type,
       })
-      const pos = hit.type === 'fall_smash' ? this.point('N_ATRIUM_DROP') : a.pos
+      const terrace = this.events[hit.accident - 1].source === 'TERRACE_RAIL'
+      const pos =
+        hit.type === 'fall_smash' ? this.point(terrace ? 'N_FIREWORK_VIEW' : 'N_ATRIUM_DROP') : a.pos
       const incident: Stimulus = {
         eventId,
         victimId: id,
@@ -818,6 +1009,8 @@ export class ManorSimulation extends SimulationCore<GameModel> {
     this.releaseSlot(id)
     a.priority = 'P1'
     a.job = undefined
+    a.condition = undefined
+    a.investigate = undefined
     a.activity = 'panic'
     const cause = carrier?.panic?.causeEventId ?? incident.eventId
     const message = carrier ? '受' + carrier.def.name + '惊吓' : '目击' + incident.victimId + '遇难'
@@ -846,7 +1039,8 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       if (inc.expiresAt < this.next) continue
       for (const a of this.actorList) {
         if (a.death || a.panic || a.slip || inc.seen.has(a.def.id)) continue
-        if (hasLineOfSight(a.pos, inc.pos, this.graph.blockers, 6)) this.panic(a, inc)
+        if (hasLineOfSight(a.pos, inc.pos, this.graph.blockers, this.getEffectiveLosRange(a.def.id, 6)))
+          this.panic(a, inc)
       }
     }
     // Freeze the carriers so a wave travels at most one social hop per tick.
@@ -855,7 +1049,14 @@ export class ManorSimulation extends SimulationCore<GameModel> {
       const incident = this.panicOrigins.get(carrier.def.id)!
       for (const a of this.actorList) {
         if (a.priority !== 'P4' || a.slip || incident.seen.has(a.def.id)) continue
-        if (hasLineOfSight(a.pos, carrier.pos, this.graph.blockers, 4.5))
+        if (
+          hasLineOfSight(
+            a.pos,
+            carrier.pos,
+            this.graph.blockers,
+            this.getEffectiveLosRange(a.def.id, 4.5),
+          )
+        )
           this.panic(a, incident, carrier)
       }
     }
@@ -887,6 +1088,7 @@ export class ManorSimulation extends SimulationCore<GameModel> {
   step() {
     if (this.rank) return
     const start = this.events.length
+    this.stepPhase()
     this.startDueOrders()
     for (const d of this.devices.values()) if (d.preparingUntil === this.next) this.activate(d)
     this.dispatch()

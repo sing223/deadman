@@ -32,10 +32,32 @@ export const routeEPlans: GamePlan[] = [
   onEnter('CHANDELIER_DROP', 'T2', 'Z_STAGE'),
 ]
 
+export const routeFPlans: GamePlan[] = [
+  timed('FIREWORKS_CONSOLE', 0),
+  onEnter('TERRACE_RAIL', 'T2', 'Z_2F_TERRACE', 90),
+]
+
+export const routeGPlans: GamePlan[] = [
+  timed('EMETIC_VALVE', 0),
+  onEnter('RESTROOM_TRAP', 'T1', 'Z_RESTROOM', 60),
+  timed('SAW_GUARD', 0),
+  timed('WINE_SPILL', 780),
+]
+
+// T1 is already waiting at the crossing when T2 reaches the road.
+export const routeHPlans: GamePlan[] = [
+  timed('GARDEN_ALARM', 0),
+  timed('GARDEN_ALARM', 720),
+  onEnter('GATE_OVERRIDE', 'T2', 'Z_GATE_ROAD'),
+]
+
 export const openings = [
   { title: 'A · 观礼台撞坠 → 东廊喷淋触电', plans: routeAPlans },
   { title: 'B · 玻璃斩首 → 滚头惊客 → 香槟触电', plans: routeBPlans },
   { title: 'C · 车祸改道 → 警铃调离 → 雪茄引爆', plans: routeCPlans },
   { title: 'D · 喷泉触电 → 冰雕圆锯', plans: routeDPlans },
   { title: 'E · 调离保安 → 红毯吊灯双杀', plans: routeEPlans },
+  { title: 'F · 烟花高潮 → 露台松栏坍塌空中双杀', plans: routeFPlans },
+  { title: 'G · 桌面清洗剂 → 腹痛洗手间溺亡 + 冰雕圆锯', plans: routeGPlans },
+  { title: 'H · 二次警报 VIP 撤离 → 贵宾车道车队伏击', plans: routeHPlans },
 ]

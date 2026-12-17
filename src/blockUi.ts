@@ -40,6 +40,11 @@ import {
   Waves,
   Fuel,
   CirclePower,
+  Flower2,
+  Sparkles,
+  FlaskConical,
+  Bath,
+  SlidersVertical,
 } from 'lucide'
 import {
   BlockClock,
@@ -104,6 +109,11 @@ const icons = {
   Waves,
   Fuel,
   CirclePower,
+  Flower2,
+  Sparkles,
+  FlaskConical,
+  Bath,
+  SlidersVertical,
 }
 
 const deviceIcon: Record<string, string> = {
@@ -122,7 +132,7 @@ const deviceIcon: Record<string, string> = {
   CART_W: 'martini',
   CART_E: 'shopping-cart',
   MAIN_BREAKER: 'zap',
-  WINE_SPILL: 'wine',
+  WINE_SPILL: 'droplets',
   FOUNTAIN_VALVE: 'waves',
   GARDEN_POWER: 'circle-power',
   GAS_VALVE: 'fuel',
@@ -130,6 +140,11 @@ const deviceIcon: Record<string, string> = {
   GARDEN_ALARM: 'bell-ring',
   GATE_OIL: 'droplets',
   GATE_OVERRIDE: 'car',
+  TERRACE_RAIL: 'construction',
+  FIREWORKS_CONSOLE: 'sparkles',
+  EMETIC_VALVE: 'flask-conical',
+  RESTROOM_TRAP: 'bath',
+  STAGE_CONSOLE: 'sliders-vertical',
 }
 const manorEvents: Record<string, string> = {
   activated: '机关生效',
@@ -143,6 +158,13 @@ const manorEvents: Record<string, string> = {
   dry: '清理积水',
   job: '职业响应',
   job_done: '完成工作',
+  sick: '腹痛发作',
+  soiled: '衣物弄脏',
+  condition_done: '恢复日常',
+  phase_start: '全局阶段开始',
+  phase_end: '全局阶段结束',
+  champagne_serve: '递送香槟',
+  stage_glitch: '舞台故障',
   wet: '形成积水',
   fire: '起火',
   cigar: '雪茄引燃',
@@ -180,6 +202,7 @@ const priorityLabel: Record<string, string> = {
   P0: '已死亡',
   P1: '恐慌逃离',
   P2: '职业响应',
+  P2B: '处理个人状况',
   P3: '调查异常',
   P4: '日常巡逻',
 }
@@ -292,8 +315,13 @@ export function startGameMode(mode: 'manor' | 'block') {
   tooltip.id = 'device-tip'
   tooltip.setAttribute('role', 'tooltip')
   tooltip.hidden = true
-  tooltip.innerHTML = '<strong></strong><span></span><div></div>'
-  overlay.append(tooltip)
+  tooltip.innerHTML = '<strong></strong><span></span><div></div><div class="tip-clue"></div>'
+  const clueBubble = document.createElement('div')
+  clueBubble.id = 'clue-bubble'
+  clueBubble.setAttribute('role', 'tooltip')
+  clueBubble.hidden = true
+  clueBubble.innerHTML = '<strong></strong><div></div>'
+  overlay.append(tooltip, clueBubble)
   document
     .querySelector('canvas')!
     .setAttribute('aria-label', (isManor ? '庄园' : '街区') + '三维场景，可在行动计划中选择机关')
@@ -305,13 +333,21 @@ export function startGameMode(mode: 'manor' | 'block') {
     btn.setAttribute('aria-label', a.def.id + ' ' + a.def.name)
     btn.innerHTML = `<i data-lucide="${a.def.target ? 'crosshair' : 'user-round'}"></i><b>${a.def.id}</b> ${a.def.name}`
     btn.onclick = () => select(a.def.id)
+    if (isManor) {
+      btn.onpointerenter = () => manor?.setHoveredTag(a.def.id)
+      btn.onpointerleave = () => manor?.setHoveredTag('')
+    }
     tagRoot.append(btn)
   }
 
   // Create Target Follow Bar (top center)
   const targetBar = document.createElement('div')
   targetBar.id = 'target-bar'
-  document.body.append(targetBar)
+  const phaseBanner = document.createElement('div')
+  phaseBanner.id = 'phase-banner'
+  phaseBanner.hidden = true
+  phaseBanner.innerHTML = '<strong id="phase-name"></strong><span id="phase-time"></span>'
+  document.body.append(targetBar, phaseBanner)
 
   // Create Bottom Timeline Dock (visible while paused or editing queue, AT-17!)
   const timeline = document.createElement('section')
@@ -420,12 +456,15 @@ export function startGameMode(mode: 'manor' | 'block') {
         .map((a) => {
           const dead = sim.dead.has(a.def.id)
           const panic = !dead && a.priority === 'P1'
+          const condition = !dead && a.priority === 'P2B' && a.condition
           const active = follow === a.def.id
-          return `<button class="t-chip ${dead ? 'dead' : ''} ${panic ? 'panic' : ''} ${active ? 'following' : ''}" data-follow="${a.def.id}" title="点击锁定或取消跟随 ${a.def.name}">
+          let badge = dead ? '已完成' : panic ? '恐慌' : active ? '跟随中' : '存活'
+          if (condition) badge = condition.kind === 'sick' ? '腹痛' : '清理'
+          return `<button class="t-chip ${dead ? 'dead' : ''} ${panic ? 'panic' : ''} ${condition ? 'condition' : ''} ${active ? 'following' : ''}" data-follow="${a.def.id}" title="点击锁定或取消跟随 ${a.def.name}">
             <i data-lucide="crosshair"></i>
             <b>${a.def.id}</b>
             <span>${a.def.name}</span>
-            <em>${dead ? '已完成' : panic ? '恐慌' : active ? '跟随中' : '存活'}</em>
+            <em>${badge}</em>
           </button>`
         })
         .join('') +
@@ -729,6 +768,7 @@ export function startGameMode(mode: 'manor' | 'block') {
         ) +
           `<p>状态：<b>${priorityLabel[a.priority]}</b> · 外观：<b>${modelLabel[a.modelType] ?? a.modelType}</b></p>
           <p id="actor-intent">当前意向：${a.intentLabel}</p>
+          ${isManor ? '<div class="clue-card" hidden><b>机会线索</b>：<span id="actor-clue"></span></div>' : ''}
           ${a.rerouteReason ? `<div class="note">改道原因：${a.rerouteReason}</div>` : ''}
           ${a.heldSlot ? `<small>占用站位：${a.heldSlot}</small>` : ''}
           ${a.knownHazards.size ? `<small>已知危险区：${[...a.knownHazards].join('、')}</small>` : ''}
@@ -737,6 +777,7 @@ export function startGameMode(mode: 'manor' | 'block') {
             ? btnHtml('followBtn', isFollowing ? '取消镜头跟随' : '锁定镜头跟随', !isFollowing)
             : ''),
       )
+      if (isManor) updateActorClue(id)
       if (!dead) {
         on('followBtn', () => {
           world.setFollow(world.getFollow() === id ? null : id)
@@ -777,6 +818,12 @@ export function startGameMode(mode: 'manor' | 'block') {
       }
       editor(devId)
     }
+  }
+
+  function updateActorClue(id: string) {
+    const clue = sim.getOpportunityClue('actor', id)
+    setText('actor-clue', clue)
+    $('actor-clue').parentElement!.hidden = !clue
   }
 
   function editor(deviceId: DeviceId, index = -1) {
@@ -820,6 +867,10 @@ export function startGameMode(mode: 'manor' | 'block') {
           (a) =>
             `<option value="${a.def.id}" ${a.def.id === evSource ? 'selected' : ''}>角色 · ${a.def.id} ${a.def.name}</option>`,
         ),
+      ...(sim.level.phases ?? []).map(
+        (p) =>
+          `<option value="${p.id}" ${p.id === evSource ? 'selected' : ''}>阶段 · ${p.name} (${p.id})</option>`,
+      ),
     ].join('')
 
     show(
@@ -1198,6 +1249,7 @@ export function startGameMode(mode: 'manor' | 'block') {
       isManor
         ? `<p>消灭市长和企业家。触发有效连锁并避免波及其他宾客即可获得 S 级。</p>
       <p>滚轮放大可进入庄园。按 1 查看宴会厅，2 查看回廊，3 查看外景，0 恢复自动切换。</p>
+      <p>开启死神视野，悬停在角色、姓名牌或机关上查看机会线索气泡。留意顶部的烟花高潮与 VIP 撤离阶段提示，抓住目标改道的时机。</p>
       <p>暂停时点击光圈编排行动，或在时间轴载入演示方案。空格暂停或继续，Esc 跳过特写。</p>
       <p>按住 Tab 查看路线，点击目标跟随。左键旋转镜头，中键或 WASD 平移。</p>`
         : `<p><b>目标</b>：消灭黑心包工头 (T1)、房产中介 (T2)、偷拍记者 (T3)。全部目标死亡即通关；非目标伤亡仅影响评级（零波及+有效连锁为 S 级）。</p>
@@ -1292,6 +1344,21 @@ export function startGameMode(mode: 'manor' | 'block') {
     }
     wasShot = shot
 
+    const phase = sim.activePhase
+    phaseBanner.hidden = !phase || shot
+    if (phaseBanner.dataset.phase !== phase?.id) {
+      if (phase) {
+        phaseBanner.dataset.phase = phase.id
+        setText('phase-name', phase.name)
+      } else delete phaseBanner.dataset.phase
+    }
+    if (phase && !shot) {
+      setText(
+        'phase-time',
+        phase.endsAt === Infinity ? '持续生效' : `剩余 ${fmtSec(phase.endsAt - sim.last)}s`,
+      )
+    }
+
     if (!shot && !shownResult && (sim.rank || sim.lost)) resultPanel()
 
     const witness = sim instanceof BlockSimulation ? sim.witnessFlight : undefined
@@ -1352,6 +1419,7 @@ export function startGameMode(mode: 'manor' | 'block') {
       renderTargetBar()
       renderTimeline()
       if (page === 'queue') queuePanel()
+      if (isManor && page.startsWith('actor:')) updateActorClue(page.slice(6))
     }
 
     if (page.startsWith('actor:')) {
@@ -1380,7 +1448,7 @@ export function startGameMode(mode: 'manor' | 'block') {
     )
 
     if (manor && sim instanceof ManorSimulation) {
-      manor.render(sim, clock, vision || tab, now, svg, tagRoot, draft, tooltip)
+      manor.render(sim, clock, vision || tab, now, svg, tagRoot, draft, tooltip, clueBubble)
       setText('view-badge', manor.getEffectiveView() === 'exterior' ? '外立面' : '内景')
       if (lastMode !== manor.getViewMode()) {
         lastMode = manor.getViewMode()
@@ -1429,6 +1497,10 @@ export function startGameMode(mode: 'manor' | 'block') {
           ? {
               level: sim.level.level,
               railingBroken: sim.railingBroken,
+              terraceRailBroken: sim.terraceRailBroken,
+              activePhase: sim.activePhase
+                ? { id: sim.activePhase.id, name: sim.activePhase.name, endTick: sim.activePhase.endsAt }
+                : null,
               vision: vision || tab,
               setZoom: manor.setZoom,
               setViewMode: manor.setViewMode,
